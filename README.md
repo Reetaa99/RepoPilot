@@ -1,36 +1,80 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RepoPilot
 
-## Getting Started
+RepoPilot is a Next.js scaffold for asking questions about public GitHub repositories with citations to a specific commit. Repository import, search, answers, and MCP are not implemented yet.
 
-First, run the development server:
+## Run the app and checks
+
+Run these commands from the directory containing `package.json` and `.nvmrc` (the inner `repopilot/` folder if VS Code opened its parent). With `nvm` installed:
 
 ```bash
+nvm install
+nvm use
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`. The scaffold does not need Docker, a database, or API keys. The starter layout uses `next/font/google`, so a fresh build can require access to Google Fonts.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run lint
+npm run typecheck  # Generate Next.js route types, then check TypeScript.
+npm test           # Run Vitest once.
+npm run build      # Build RepoPilot itself, not any imported repository.
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Use `npm run test:watch` while editing. The setup test checks that the tracked environment template contains only the expected placeholders and local database URL. It doesn't read `.env.local`, contact any service, or start Next.js.
 
-## Learn More
+## Server environment variables
 
-To learn more about Next.js, take a look at the following resources:
+Next.js loads `.env.local` from the project root, alongside `package.json`, not from `src/`. Read these variables through `process.env` in server code, such as an App Router route handler:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```ts
+const openaiApiKey = process.env.OPENAI_API_KEY;
+const databaseUrl = process.env.DATABASE_URL;
+const githubToken = process.env.GITHUB_TOKEN;
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`OPENAI_API_KEY` will authenticate requests to OpenAI, `DATABASE_URL` tells the PostgreSQL client where and how to connect, and `GITHUB_TOKEN` will authenticate GitHub REST API requests when configured. Keep them out of client props, HTTP responses, and logs. Do not prefix them with `NEXT_PUBLIC_`.
 
-## Deploy on Vercel
+## Start local PostgreSQL with pgvector
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Install and start Docker with the Compose plugin, then check `docker compose version` and `docker info`. If `.env.local` doesn't exist, copy the template:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+cp .env.example .env.local
+```
+
+If you copied the template, replace `YOUR_LOCAL_POSTGRES_PASSWORD` in both `POSTGRES_PASSWORD` and `DATABASE_URL` with the same URL-safe, local-only password. Clear the `GITHUB_TOKEN` and `OPENAI_API_KEY` placeholders in `.env.local`; no API credentials are needed for local setup. Don't export a different `POSTGRES_PASSWORD` in your shell: it can override the value Compose reads from the file.
+
+```bash
+docker compose --env-file .env.local config --quiet
+docker compose --env-file .env.local up -d --wait db
+```
+
+Compose starts PostgreSQL 17 with pgvector and publishes it on `127.0.0.1:5432` only. The `postgres_data` volume persists the local database. On first initialization of an empty volume, PostgreSQL runs the checked-in SQL to enable `vector`. Next.js runs on your host; a future server-side database client will use `DATABASE_URL` to connect. No application tables are created yet.
+
+Verify the connection **from the host** using the installed `pg` driver:
+
+```bash
+node --env-file=.env.local --input-type=module <<'JS'
+import pg from 'pg';
+
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+try {
+  await client.connect();
+  const { rows } = await client.query("SELECT '[1,2,3]'::vector AS sample");
+  console.log(rows[0].sample);
+} finally {
+  await client.end();
+}
+JS
+```
+
+Expect `[1,2,3]`. If port `5432` is already taken, choose a different host port in `compose.yaml` and match it in `.env.local`. To stop PostgreSQL and retain its data, run `docker compose --env-file .env.local down`. Initialization SQL and `POSTGRES_PASSWORD` don't reconfigure an existing database volume. `down --volumes` deletes the stored data; use it only if you intend to start over.
+
+## Boundaries for future milestones
+
+- Accept only public GitHub repositories via the GitHub REST API. Treat submitted URLs and repository content as untrusted. Never fetch arbitrary URLs or execute, install, or build imported code.
+- Keep credentials out of Git and browser bundles. Track only `.env.example`, and never use `NEXT_PUBLIC_` for secrets.
+- Derive citation paths, line ranges, and commit SHAs from retrieved source records, not from model-generated metadata.
+- Build and test internal read-only search and file-reading tools before exposing them through MCP.
