@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { answerRepository } from "../../../lib/ai/answer-repository";
 
-export const runtime = "nodejs";
-
 const input = z.strictObject({
   repositoryId: z.string().regex(/^[1-9][0-9]{0,18}$/).refine((id) => id.length < 19 || id <= "9223372036854775807"),
   commitSha: z.string().regex(/^[0-9a-f]{40}$/),

@@ -1,6 +1,6 @@
 # RepoPilot
 
-RepoPilot is a Next.js project for answering questions about public GitHub repositories with commit-pinned citations. Import, indexing, hybrid search, and the chat API are implemented; they are not wired to the UI. MCP is not implemented yet.
+RepoPilot is a Next.js workspace for importing the supported public Unity repository and asking questions with commit-pinned citations. MCP is not implemented yet.
 
 ## Run the app and checks
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. The scaffold does not need Docker, a database, or API keys. The starter layout uses `next/font/google`, so a fresh build can require access to Google Fonts.
+Open `http://localhost:3000`. The workspace renders without credentials; listing snapshots needs a working `DATABASE_URL`, and chat needs `OPENAI_API_KEY`. To try an existing index, select a snapshot and ask **How are pickups collected?** Follow its citation to the pinned GitHub commit and lines. To index the current default-branch commit, choose **Use the supported Unity repository**, then **Import and index**. Set a server-side `GITHUB_TOKEN` in `.env.local` for full imports: per-blob requests can exhaust the anonymous quota. The page reports real progress and embedding failures rather than marking a failed import as complete. Use locally; add authentication and rate limits before exposing the workspace.
 
 ```bash
 npm run lint

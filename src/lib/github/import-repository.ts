@@ -177,3 +177,20 @@ export async function importRepositoryWithFiles(input: unknown) {
 
   return { ...repository, files };
 }
+
+/** Read only blobs identified by the validated Git tree, never URLs from source. */
+export function createRepositoryBlobReader(input: unknown) {
+  const octokit = createGitHubClient(input);
+  const blobSchema = z.object({ sha: gitSha, encoding: z.literal("base64"), size: z.int().nonnegative(), content: z.string() });
+  return async (sha: string, maxBytes: number) => {
+    gitSha.parse(sha);
+    const blob = await readGitHub(blobSchema, () => octokit.rest.git.getBlob({
+      ...target, file_sha: sha, request: requestOptions(),
+    }));
+    if (blob.sha !== sha) throw new GitHubImportError("api_error", "GitHub returned an unexpected blob.");
+    if (blob.size > maxBytes) return null;
+    const bytes = Buffer.from(blob.content, "base64");
+    if (bytes.length !== blob.size) throw new GitHubImportError("api_error", "GitHub returned an incomplete blob.");
+    return bytes;
+  };
+}
