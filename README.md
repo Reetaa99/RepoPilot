@@ -1,6 +1,6 @@
 # RepoPilot
 
-RepoPilot is a Next.js scaffold for asking questions about public GitHub repositories with citations to a specific commit. Repository import, search, answers, and MCP are not implemented yet.
+RepoPilot is a Next.js project for answering questions about public GitHub repositories with commit-pinned citations. The import, chunking, and storage modules are implemented separately; they are not wired to the UI. Search, answers, and MCP are not implemented yet.
 
 ## Run the app and checks
 
@@ -44,14 +44,24 @@ Install and start Docker with the Compose plugin, then check `docker compose ver
 cp .env.example .env.local
 ```
 
-If you copied the template, replace `YOUR_LOCAL_POSTGRES_PASSWORD` in both `POSTGRES_PASSWORD` and `DATABASE_URL` with the same URL-safe, local-only password. Clear the `GITHUB_TOKEN` and `OPENAI_API_KEY` placeholders in `.env.local`; no API credentials are needed for local setup. Don't export a different `POSTGRES_PASSWORD` in your shell: it can override the value Compose reads from the file.
+Use `.env.docker` for Docker Compose, not `.env.local`. The username, password, and database in the host application's `DATABASE_URL` must match the PostgreSQL service settings. Don't export a different `POSTGRES_PASSWORD` in your shell: it can override the value Compose reads from `.env.docker`. No API credentials are needed to start PostgreSQL.
 
 ```bash
-docker compose --env-file .env.local config --quiet
-docker compose --env-file .env.local up -d --wait db
+docker compose --env-file .env.docker config --quiet
+docker compose --env-file .env.docker up -d --wait db
+docker compose --env-file .env.docker ps
 ```
 
-Compose starts PostgreSQL 17 with pgvector and publishes it on `127.0.0.1:5432` only. The `postgres_data` volume persists the local database. On first initialization of an empty volume, PostgreSQL runs the checked-in SQL to enable `vector`. Next.js runs on your host; a future server-side database client will use `DATABASE_URL` to connect. No application tables are created yet.
+Compose starts PostgreSQL 16 with pgvector and publishes it on `127.0.0.1:5432` only. The `postgres16_data` volume keeps its data separate from any previous PostgreSQL 17 volume. Next.js runs on your host and the server-side pool uses `DATABASE_URL`.
+
+```bash
+npm run db:migrate
+npm run test:integration
+```
+
+`db:migrate` applies checked-in SQL and records applied filenames in `schema_migrations`. The schema keeps one repository row per GitHub repository ID and commit, and one chunk per snapshot, path, and line range. Identical content at different paths keeps both citations but reuses the vector within that snapshot. Embeddings use `text-embedding-3-small` with 1,536 dimensions. The integration tests create and drop a separate local schema and stub all embedding HTTP requests; `npm test` does not need a database.
+
+The embedding layer rejects individual inputs over 8,192 UTF-8 bytes rather than truncating their source. That conservative cap means some chunks accepted by Stage B may need to be split further before indexing. If a batch only partially succeeds, successful chunks are stored and failed locations are returned. Replaying the same input reuses the stored hashes.
 
 Verify the connection **from the host** using the installed `pg` driver:
 
@@ -70,7 +80,7 @@ try {
 JS
 ```
 
-Expect `[1,2,3]`. If port `5432` is already taken, choose a different host port in `compose.yaml` and match it in `.env.local`. To stop PostgreSQL and retain its data, run `docker compose --env-file .env.local down`. Initialization SQL and `POSTGRES_PASSWORD` don't reconfigure an existing database volume. `down --volumes` deletes the stored data; use it only if you intend to start over.
+Expect `[1,2,3]`. If port `5432` is already taken, choose a different host port in `docker-compose.yml` and match it in `.env.local`. To stop PostgreSQL and retain its data, run `docker compose --env-file .env.docker down`. Changing `POSTGRES_PASSWORD` does not update an existing database volume. `down --volumes` deletes the stored data; use it only if you intend to start over.
 
 ## Boundaries for future milestones
 

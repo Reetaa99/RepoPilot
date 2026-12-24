@@ -1,6 +1,6 @@
 services:
   db:
-    image: pgvector/pgvector:0.8.2-pg17-bookworm
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: repopilot
       POSTGRES_USER: repopilot
@@ -8,8 +8,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-vector.sql:ro
+      - postgres16_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "repopilot", "-d", "repopilot"]
       interval: 5s
@@ -17,4 +16,4 @@ services:
       retries: 12
 
 volumes:
-  postgres_data:
+  postgres16_data:
