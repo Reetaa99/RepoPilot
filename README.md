@@ -1,6 +1,6 @@
 # RepoPilot
 
-RepoPilot is a Next.js project for answering questions about public GitHub repositories with commit-pinned citations. The import, chunking, and storage modules are implemented separately; they are not wired to the UI. Search, answers, and MCP are not implemented yet.
+RepoPilot is a Next.js project for answering questions about public GitHub repositories with commit-pinned citations. Import, indexing, hybrid search, and the chat API are implemented; they are not wired to the UI. MCP is not implemented yet.
 
 ## Run the app and checks
 
@@ -81,6 +81,12 @@ JS
 ```
 
 Expect `[1,2,3]`. If port `5432` is already taken, choose a different host port in `docker-compose.yml` and match it in `.env.local`. To stop PostgreSQL and retain its data, run `docker compose --env-file .env.docker down`. Changing `POSTGRES_PASSWORD` does not update an existing database volume. `down --volumes` deletes the stored data; use it only if you intend to start over.
+
+## Ask a question about an indexed snapshot
+
+Send `POST /api/chat` with a JSON body containing `repositoryId` (the internal PostgreSQL ID as a string, not the GitHub ID), `commitSha` (the full 40-character lowercase SHA), and `question` (1–2,000 characters). The API sends the top five hybrid hits with numbered source lines to the OpenAI Responses API. The model cites only retrieved chunk IDs and inclusive line ranges. The server verifies each range and returns the repository path, commit SHA, and exact excerpt from the stored source. Package metadata alone does not establish that a feature is implemented; each claim must cite implementation code. The model's prose is not a proof of what the code does.
+
+A valid request without enough verified evidence returns `insufficient_context`; invalid input returns HTTP 400, a generation failure returns 502, and a retrieval failure returns 503. This is a local-development endpoint; add authentication and rate limits before exposing it publicly. Automated tests mock OpenAI and do not need real API credentials.
 
 ## Boundaries for future milestones
 
