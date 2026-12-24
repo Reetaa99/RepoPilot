@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { applyMigrations } from "../../scripts/migrations.mjs";
@@ -86,8 +88,8 @@ test("queries PostgreSQL through Stage D and returns only commit-pinned verified
     citations: [{ id: 1, chunkId, path, startLine: 52, endLine: 54, commitSha, excerpt }], vectorStatus: "ok" });
   expect(mockFetch.mock.calls.map(([url]) => String(url))).toEqual(["https://api.openai.com/v1/embeddings", "https://api.openai.com/v1/responses"]);
   const body = JSON.parse(String(mockFetch.mock.calls[1][1]?.body));
-  expect(JSON.parse(body.input).sources).toContainEqual(expect.objectContaining({ chunkId, path, startLine: 50, endLine: 55 }));
-  expect(body.input).not.toContain("OtherCommit.cs");
+  expect(JSON.parse(body.input[0].content).sources).toContainEqual(expect.objectContaining({ chunkId, path, startLine: 50, endLine: 55 }));
+  expect(body.input[0].content).not.toContain("OtherCommit.cs");
 });
 
 test("abstains on cloud save when the model cites only package metadata", async () => {
@@ -100,7 +102,7 @@ test("abstains on cloud save when the model cites only package metadata", async 
   const response = await POST(request({ repositoryId, commitSha, question: "Does this project implement cloud save synchronization?" }));
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ status: "insufficient_context", citations: [] });
-  expect(JSON.parse(JSON.parse(String(mockFetch.mock.calls[1][1]?.body)).input).sources)
+  expect(JSON.parse(JSON.parse(String(mockFetch.mock.calls[1][1]?.body)).input[0].content).sources)
     .toContainEqual(expect.objectContaining({ chunkId: manifestId, path: "Packages/manifest.json" }));
 });
 
@@ -110,6 +112,78 @@ test("does not send another commit's source to the model", async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ status: "insufficient_context", citations: [] });
   expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
+test("executes a scoped Responses read_file call and verifies the returned citation", async () => {
+  mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
+    object: "response", status: "completed", output: [{ type: "function_call", call_id: "call_read",
+      name: "read_file", arguments: JSON.stringify({ path, startLine: 52, endLine: 54 }) }],
+  })).mockResolvedValueOnce(Response.json({ object: "response", status: "completed", output: [{
+    type: "message", content: [{ type: "output_text", text: JSON.stringify({ status: "answered", claims: [{
+      explanation: "The trigger deactivates the pickup.", evidence: [{ chunkId: "tool-1-1", startLine: 52, endLine: 54 }],
+    }] }) }],
+  }] }));
+  const response = await POST(request({ repositoryId, commitSha, question }));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ status: "answered", citations: [{ chunkId, path, startLine: 52, endLine: 54, commitSha, excerpt }] });
+  const followup = JSON.parse(String(mockFetch.mock.calls[2][1]?.body));
+  expect(followup.store).toBe(false);
+  expect(followup.input.at(-1)).toMatchObject({ type: "function_call_output", call_id: "call_read" });
+  expect(JSON.parse(followup.input.at(-1).output)).toMatchObject({ ok: true, sources: [{ chunkId: "tool-1-1", startLine: 52, endLine: 54 }] });
+});
+
+test("executes a Responses search_code call through the existing hybrid search", async () => {
+  mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
+    object: "response", status: "completed", output: [{ type: "function_call", call_id: "call_search",
+      name: "search_code", arguments: JSON.stringify({ query: "SetActive" }) }],
+  })).mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
+    object: "response", status: "completed", output: [{ type: "message", content: [{ type: "output_text",
+      text: JSON.stringify({ status: "insufficient_context", claims: [] }) }] }],
+  }));
+  expect((await POST(request({ repositoryId, commitSha, question }))).status).toBe(200);
+  const followup = JSON.parse(String(mockFetch.mock.calls[3][1]?.body));
+  const output = followup.input.at(-1);
+  expect(output).toMatchObject({ type: "function_call_output", call_id: "call_search" });
+  expect(JSON.parse(output.output)).toMatchObject({ ok: true, vectorStatus: "ok", sources: expect.arrayContaining([
+    expect.objectContaining({ path, code: expect.stringContaining("SetActive(false)") }),
+  ]) });
+  expect(output.output).not.toContain("OtherCommit.cs");
+});
+
+test("connects over MCP stdio and runs both tools against the isolated PostgreSQL snapshot", async () => {
+  const url = new URL(process.env.DATABASE_URL!);
+  url.searchParams.set("options", `-c search_path=${schema},public`);
+  const client = new Client({ name: "repopilot-test", version: "0.1.0" });
+  const transport = new StdioClientTransport({ command: process.execPath, args: ["scripts/mcp.mjs"],
+    env: { DATABASE_URL: url.toString(), OPENAI_API_KEY: "" }, stderr: "pipe" });
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual(["read_file", "search_code"]);
+    expect(tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true);
+    async function call(name: string, args: Record<string, unknown>) {
+      const result = await client.callTool({ name, arguments: args });
+      const content = Array.isArray(result.content) ? result.content[0] : undefined;
+      if (content?.type !== "text") throw new Error("Expected an MCP text result");
+      return { isError: result.isError, value: JSON.parse(content.text) };
+    }
+    const scope = { repositoryId, commitSha };
+    const read = { ...scope, path, startLine: 52, endLine: 54 };
+    expect(await call("read_file", read)).toMatchObject({ isError: false, value: { ok: true, commitSha,
+      chunks: [{ id: chunkId, path, start_line: 52, end_line: 54, content: excerpt }] } });
+    expect(await call("search_code", { ...scope, query: "SetActive" })).toMatchObject({ isError: false, value: { ok: true,
+      chunks: [{ id: chunkId, path, commitSha }] } });
+    expect(await call("read_file", { ...read, commitSha: alternateSha })).toMatchObject({ isError: true,
+      value: { error: "snapshot_not_found" } });
+    expect(await call("read_file", { ...read, endLine: 56 })).toMatchObject({ isError: true,
+      value: { error: "range_not_indexed" } });
+    expect(await call("read_file", { ...read, startLine: 54, endLine: 52 })).toMatchObject({ isError: true,
+      value: { error: "invalid_input" } });
+    const invalid = await client.callTool({ name: "read_file", arguments: { ...read, path: "../secret" } });
+    expect(invalid.isError).toBe(true);
+  } finally {
+    await client.close();
+  }
 });
 
 test("rejects invalid input without making OpenAI requests", async () => {

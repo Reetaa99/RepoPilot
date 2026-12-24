@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { answerRepository } from "../../../lib/ai/answer-repository";
+import { snapshotFields } from "../../../lib/tools/schemas";
 
 const input = z.strictObject({
-  repositoryId: z.string().regex(/^[1-9][0-9]{0,18}$/).refine((id) => id.length < 19 || id <= "9223372036854775807"),
-  commitSha: z.string().regex(/^[0-9a-f]{40}$/),
+  ...snapshotFields,
   question: z.string().trim().min(1).max(2_000).refine((q) => !q.includes("\0")),
 });
 

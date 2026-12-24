@@ -88,9 +88,30 @@ Send `POST /api/chat` with a JSON body containing `repositoryId` (the internal P
 
 A valid request without enough verified evidence returns `insufficient_context`; invalid input returns HTTP 400, a generation failure returns 502, and a retrieval failure returns 503. This is a local-development endpoint; add authentication and rate limits before exposing it publicly. Automated tests mock OpenAI and do not need real API credentials.
 
+## Read-only repository tools (Stage G)
+
+Chat can make up to three sequential Responses API tool calls to gather more evidence. The server pins all calls to the snapshot selected in the chat request; the model cannot supply a different repository ID or commit. Tool results go through the same citation checks as the initial search results.
+
+RepoPilot also ships a standalone local MCP server using the official TypeScript SDK over stdio. No Next.js server, GitHub token, or fresh import is needed. Configure your MCP host to launch Node 24 directly (the `npm run mcp` wrapper is for manual startup; npm can print a banner on stdout). For example, in the host's command configuration:
+
+```json
+{
+  "command": "node",
+  "args": ["--env-file-if-exists=/absolute/path/to/repopilot/.env.local", "/absolute/path/to/repopilot/scripts/mcp.mjs"]
+}
+```
+
+Set `DATABASE_URL` in the server environment or `.env.local`. Optionally set `OPENAI_API_KEY` to enable vector search; without it, `search_code` falls back to keyword search. Each MCP call requires the internal `repositoryId` as a string and the matching full lowercase `commitSha` of an indexed snapshot.
+
+| Tool | Additional arguments | Result |
+| --- | --- | --- |
+| `search_code` | `query` (1–2,000 characters) | Up to five ranked indexed chunks |
+| `read_file` | `path`, `startLine`, `endLine` | Exact inclusive range of up to 80 indexed lines, with no partial result if there is a gap |
+
+The server doesn't read working-tree files, fetch URLs, run commands, or write to the database. A connected local client can read any indexed snapshot it can identify in the configured database; snapshot validation is not per-user authorization. Use a trusted local host and a dedicated read-only database role where possible. Do not expose this server publicly as-is.
+
 ## Boundaries for future milestones
 
 - Accept only public GitHub repositories via the GitHub REST API. Treat submitted URLs and repository content as untrusted. Never fetch arbitrary URLs or execute, install, or build imported code.
 - Keep credentials out of Git and browser bundles. Track only `.env.example`, and never use `NEXT_PUBLIC_` for secrets.
 - Derive citation paths, line ranges, and commit SHAs from retrieved source records, not from model-generated metadata.
-- Build and test internal read-only search and file-reading tools before exposing them through MCP.
