@@ -5,6 +5,7 @@ import { getPool } from "../../../lib/db/pool";
 import { saveRepository } from "../../../lib/db/repositories";
 import { allowedRepositoryUrl, createRepositoryBlobReader, GitHubImportError, githubRepositoryUrlSchema, importRepositoryWithFiles } from "../../../lib/github/import-repository";
 import { readJson } from "../../../lib/http/read-json";
+import { limitRequest } from "../../../lib/http/rate-limit";
 import { chunkSourceFile, type SourceChunk } from "../../../lib/indexing/chunking";
 import { MAX_FILE_BYTES, shouldIndexFile } from "../../../lib/indexing/filters";
 import type { ImportEvent, Snapshot } from "../../../lib/workspace/types";
@@ -51,6 +52,8 @@ export async function POST(request: Request) {
   const body = bodySchema.safeParse(json.value);
   if (!body.success) return Response.json({ error: "Only the configured public Unity repository can be imported." }, { status: 400, headers });
   if (importing) return Response.json({ error: "An import is already running. Try again shortly." }, { status: 409, headers });
+  const limited = limitRequest("import");
+  if (limited) return limited;
   importing = true;
   try {
     // Check both indexed tables before opening the stream or calling GitHub.

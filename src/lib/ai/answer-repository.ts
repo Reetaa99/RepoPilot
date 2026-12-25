@@ -13,6 +13,7 @@ import { unityComponentTarget, unityPrefabTarget } from "../retrieval/unity-quer
 import { executeRepositoryTool } from "../tools/repository-tools";
 import { readInput, searchInput, toolDescriptions } from "../tools/schemas";
 import { verifyUnityComponent } from "./unity-component-evidence";
+import { positiveIntegerEnv } from "../http/rate-limit";
 
 const ANSWER_MODEL = "gpt-4.1-mini";
 const ANSWER_TIMEOUT_MS = 20_000;
@@ -96,6 +97,7 @@ export async function answerRepository(scope: SearchScope, question: string, poo
   if (!apiKey) return { status: "unavailable" } as const;
 
   const byId = new Map<string, SearchChunk>(chunks.map((chunk) => [chunk.id, chunk]));
+  const maxOutputTokens = positiveIntegerEnv("CHAT_MAX_OUTPUT_TOKENS", 2_000, 32_768);
   let parsed: z.infer<typeof output>;
   try {
     const client = new OpenAI({ apiKey, baseURL: "https://api.openai.com/v1", timeout: ANSWER_TIMEOUT_MS,
@@ -104,7 +106,7 @@ export async function answerRepository(scope: SearchScope, question: string, poo
     const callIds = new Set<string>();
     for (;;) {
       const response = await client.responses.create({
-        model: ANSWER_MODEL, instructions, input, store: false, max_output_tokens: 2_000,
+        model: ANSWER_MODEL, instructions, input, store: false, max_output_tokens: maxOutputTokens,
         tools, parallel_tool_calls: false, tool_choice: callIds.size >= MAX_TOOL_CALLS ? "none" : "auto",
         text: { format: zodTextFormat(output, "repository_answer") },
       }, { signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });

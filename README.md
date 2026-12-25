@@ -40,7 +40,19 @@ const githubToken = process.env.GITHUB_TOKEN;
 
 Set `APP_ACCESS_PASSWORD` to a strong, unique password and `SESSION_SECRET` to an independent random value (generate one with `openssl rand -hex 32`). Set both on the server or in your ignored `.env.local`; example placeholders do not enable sign-in. Visit `/login` and use **Sign out** in the workspace to clear the browser session.
 
-The workspace and chat/repository APIs require a signed session cookie that expires after eight hours. Use HTTPS in production: the cookie is `HttpOnly`, `SameSite=Strict`, and `Secure` in production. The login and logout POSTs require a same-origin request; preserve the public origin when configuring a reverse proxy. Sign-out clears the browser cookie; rotating either credential invalidates all existing sessions. Keep the app private or rate-limit sign-in and API traffic before exposing it publicly. Local MCP stdio does not use web authentication.
+The workspace and chat/repository APIs require a signed session cookie that expires after eight hours. Use HTTPS in production: the cookie is `HttpOnly`, `SameSite=Strict`, and `Secure` in production. The login and logout POSTs require a same-origin request; preserve the public origin when configuring a reverse proxy. Sign-out clears the browser cookie; rotating either credential invalidates all existing sessions. Local MCP stdio does not use web authentication.
+
+## Rate limits and cost controls
+
+| Operation | Default | Server environment variables |
+| --- | --- | --- |
+| Login attempts | 5 per 15 minutes | `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS` |
+| Chat requests | 10 per minute | `CHAT_RATE_LIMIT`, `CHAT_RATE_WINDOW_SECONDS` |
+| Repository imports | 3 per hour | `IMPORT_RATE_LIMIT`, `IMPORT_RATE_WINDOW_SECONDS` |
+
+Requests over quota return HTTP 429 with `Retry-After` in seconds. Login attempts share one quota regardless of IP or whether the password is correct; anyone who can reach the login page can temporarily exhaust it. Unauthenticated or invalid chat/import requests do not consume quota. Logout and snapshot listing are not limited. Each operation uses a single fixed-window counter in memory, replaced when it expires. Limits apply to one server process and reset on restart; use a private deployment or gateway controls for public or multi-instance deployments.
+
+`CHAT_MAX_OUTPUT_TOKENS` defaults to 2,000 per model response (maximum 32,768). Chat still permits at most three tool calls, so a single chat may use up to four model responses; this is not a total token budget. Settings must be positive integers. Unset or invalid values fall back to defaults. Rate limits above 1,000,000 or windows longer than 31,536,000 seconds also fall back.
 
 ## Start local PostgreSQL with pgvector
 

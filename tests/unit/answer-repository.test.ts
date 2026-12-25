@@ -120,12 +120,14 @@ test("sanitizes missing credentials, incomplete output, and provider errors", as
 });
 
 test("rejects scope overrides and caps model tool calls", async () => {
+  vi.stubEnv("CHAT_MAX_OUTPUT_TOKENS", "128");
   for (let i = 1; i <= 4; i++) mockFetch.mockResolvedValueOnce(Response.json({
     object: "response", status: "completed", output: [{ type: "function_call", name: "search_code", call_id: `call_${i}`,
       arguments: JSON.stringify({ query: "pickup", repositoryId: "999" }) }],
   }));
   expect(await answerRepository(scope, question)).toMatchObject({ status: "insufficient_context", citations: [] });
   expect(mockFetch).toHaveBeenCalledTimes(4);
+  for (const [, init] of mockFetch.mock.calls) expect(JSON.parse(String(init?.body)).max_output_tokens).toBe(128);
   const last = JSON.parse(String(mockFetch.mock.calls[3][1]?.body));
   expect(last.tool_choice).toBe("none");
   expect(last.input.filter((item: { type?: string }) => item.type === "function_call_output").map((item: { output: string }) => JSON.parse(item.output)))

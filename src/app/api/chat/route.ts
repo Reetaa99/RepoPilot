@@ -2,6 +2,7 @@ import { z } from "zod";
 import { answerRepository } from "../../../lib/ai/answer-repository";
 import { requireSession } from "../../../lib/auth/session";
 import { readJson } from "../../../lib/http/read-json";
+import { limitRequest } from "../../../lib/http/rate-limit";
 import { snapshotFields } from "../../../lib/tools/schemas";
 
 const input = z.strictObject({
@@ -21,6 +22,8 @@ export async function POST(request: Request) {
   if (!body.ok) return body.response;
   const parsed = input.safeParse(body.value);
   if (!parsed.success) return json({ error: "Provide a repositoryId, commitSha, and question." }, 400);
+  const limited = limitRequest("chat");
+  if (limited) return limited;
 
   const { question, ...scope } = parsed.data;
   try {

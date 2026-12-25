@@ -1,5 +1,6 @@
 import { createSession, sessionCookie, sessionSeconds } from "../../../lib/auth/session";
 import { readText } from "../../../lib/http/read-json";
+import { limitRequest } from "../../../lib/http/rate-limit";
 
 function redirect(location: string, token?: string, maxAge = 0) {
   const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
@@ -26,7 +27,10 @@ export async function POST(request: Request) {
   const form = new URLSearchParams(body.value);
   const action = form.get("action");
   if (action === "logout") return redirect("/login", "");
+  if (action !== "login") return redirect("/login?error=1");
+  const limited = limitRequest("login");
+  if (limited) return limited;
   const password = form.get("password");
-  const token = action === "login" && password && createSession(password);
+  const token = password && createSession(password);
   return token ? redirect("/", token, sessionSeconds) : redirect("/login?error=1");
 }
