@@ -27,8 +27,26 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+test("bounds GitHub response reads and sanitizes deadline failures", async () => {
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  const started = Promise.withResolvers<void>();
+  fetchMock.mockImplementationOnce(async (_url, init) => new Response(new ReadableStream({
+    start(controller) {
+      init?.signal?.addEventListener("abort", () => controller.error(new Error("private GitHub response")), { once: true });
+    },
+    pull() { started.resolve(); },
+  }, { highWaterMark: 0 }), { headers: { "Content-Type": "application/json" } }));
+  const result = expect(importRepository(url)).rejects.toMatchObject({ code: "api_error", message: "GitHub returned an unexpected response." });
+  await started.promise;
+  expect(timeout).toHaveBeenCalledWith(10_000);
+  deadline.abort();
+  await result;
 });
 
 test("reads public metadata and pins the latest commit on the default branch", async () => {

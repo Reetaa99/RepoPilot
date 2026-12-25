@@ -73,7 +73,9 @@ afterEach(() => {
 });
 
 const embeddingResponse = () => Response.json({ model: EMBEDDING_MODEL, data: [{ index: 0, embedding }] });
-const request = (body: unknown) => new Request("http://localhost/api/chat", { method: "POST", body: JSON.stringify(body) });
+const request = (body: unknown) => new Request("http://localhost/api/chat", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
 
 test("queries PostgreSQL through Stage D and returns only commit-pinned verified citations", async () => {
   mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({

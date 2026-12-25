@@ -18,8 +18,30 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+test("bounds stalled embedding bodies and retries without leaking upstream details", async () => {
+  const attempts: AbortController[] = [];
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+    const deadline = new AbortController();
+    attempts.push(deadline);
+    return deadline.signal;
+  });
+  fetchMock.mockImplementation(async (_url, init) => {
+    const deadline = attempts.at(-1)!;
+    return new Response(new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener("abort", () => controller.error(new Error("private upstream details")), { once: true });
+      },
+      pull() { deadline.abort(); },
+    }, { highWaterMark: 0 }), { headers: { "Content-Type": "application/json" } });
+  });
+  await expect(embedTexts(["text"])).resolves.toEqual([{ ok: false, reason: "timeout" }]);
+  expect(timeout.mock.calls).toEqual([[15_000], [15_000], [15_000]]);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
 test("batches inputs, restores response order and isolates missing or invalid vectors", async () => {

@@ -3,6 +3,7 @@ import { storeCodeChunks } from "../../../lib/db/code-chunks";
 import { getPool } from "../../../lib/db/pool";
 import { saveRepository } from "../../../lib/db/repositories";
 import { allowedRepositoryUrl, createRepositoryBlobReader, GitHubImportError, githubRepositoryUrlSchema, importRepositoryWithFiles } from "../../../lib/github/import-repository";
+import { readJson } from "../../../lib/http/read-json";
 import { chunkSourceFile, type SourceChunk } from "../../../lib/indexing/chunking";
 import { MAX_FILE_BYTES, shouldIndexFile } from "../../../lib/indexing/filters";
 import type { ImportEvent, Snapshot } from "../../../lib/workspace/types";
@@ -22,15 +23,24 @@ export async function GET() {
   try {
     return Response.json({ snapshots: await snapshots() }, { headers });
   } catch {
-    return Response.json({ error: "Could not load indexed snapshots. Check the database connection." }, { status: 503, headers });
+    return Response.json({ error: "Could not load indexed snapshots." }, { status: 503, headers });
   }
 }
 
 let importing = false;
 const bodySchema = z.strictObject({ url: z.string().trim().pipe(githubRepositoryUrlSchema) });
+const importErrors = {
+  invalid_url: "Only the configured public Unity repository can be imported.",
+  not_public: "Only public repositories can be imported.",
+  api_error: "GitHub could not complete the request.",
+  rate_limited: "GitHub rate limit reached. Try again later.",
+  tree_truncated: "GitHub returned an incomplete file list.",
+} as const;
 
 export async function POST(request: Request) {
-  const body = bodySchema.safeParse(await request.json().catch(() => null));
+  const json = await readJson(request, 1024);
+  if (!json.ok) return json.response;
+  const body = bodySchema.safeParse(json.value);
   if (!body.success) return Response.json({ error: "Only the configured public Unity repository can be imported." }, { status: 400, headers });
   if (importing) return Response.json({ error: "An import is already running. Try again shortly." }, { status: 409, headers });
   importing = true;
@@ -75,7 +85,8 @@ export async function POST(request: Request) {
         if (!snapshot) throw new Error("Missing snapshot");
         send({ type: "complete", snapshot, inserted: result.inserted, reused: result.duplicates, failed: result.failures.length });
       } catch (error) {
-        send({ type: "error", message: error instanceof GitHubImportError ? error.message : "Import failed. Check the server database and try again." });
+        send({ type: "error", message: (error instanceof GitHubImportError && Object.hasOwn(importErrors, error.code)
+          ? importErrors[error.code] : "Import failed. Try again later.") });
       } finally {
         importing = false;
         if (!cancelled) controller.close();

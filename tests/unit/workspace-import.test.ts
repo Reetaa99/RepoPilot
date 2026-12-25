@@ -19,7 +19,9 @@ const commitSha = "a".repeat(40);
 const snapshot = { id: "1", fullName, commitSha, chunks: 1 };
 const repo = { id: 123, fullName, commitSha, url: allowedRepositoryUrl, description: null, defaultBranch: "main", treeSha: "b".repeat(40) };
 const readBlob = vi.fn();
-const request = (url: string) => new Request("http://localhost/api/repositories", { method: "POST", body: JSON.stringify({ url }) });
+const request = (url: string) => new Request("http://localhost/api/repositories", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
