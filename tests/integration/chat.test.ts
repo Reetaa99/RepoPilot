@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { adminCookie, configureSession } from "../session-fixture";
 import { applyMigrations } from "../../scripts/migrations.mjs";
 import { POST } from "../../src/app/api/chat/route";
 import { EMBEDDING_MODEL } from "../../src/lib/ai/embeddings";
@@ -62,6 +63,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  configureSession();
   mockFetch.mockReset().mockRejectedValue(new Error("Unexpected HTTP request"));
   vi.stubGlobal("fetch", mockFetch);
   vi.stubEnv("OPENAI_API_KEY", "fixture-only");
@@ -74,7 +76,7 @@ afterEach(() => {
 
 const embeddingResponse = () => Response.json({ model: EMBEDDING_MODEL, data: [{ index: 0, embedding }] });
 const request = (body: unknown) => new Request("http://localhost/api/chat", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  method: "POST", headers: { "Content-Type": "application/json", cookie: adminCookie() }, body: JSON.stringify(body),
 });
 
 test("queries PostgreSQL through Stage D and returns only commit-pinned verified citations", async () => {

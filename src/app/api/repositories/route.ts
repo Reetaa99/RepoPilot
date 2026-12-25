@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requireSession } from "../../../lib/auth/session";
 import { storeCodeChunks } from "../../../lib/db/code-chunks";
 import { getPool } from "../../../lib/db/pool";
 import { saveRepository } from "../../../lib/db/repositories";
@@ -19,11 +20,16 @@ async function snapshots(id?: string) {
 }
 
 const headers = { "Cache-Control": "no-store" };
-export async function GET() {
+function databaseUnavailable() {
+  return Response.json({ error: "Snapshot storage is unavailable. Check that PostgreSQL is running and migrations have been applied." }, { status: 503, headers });
+}
+export async function GET(request: Request) {
+  const denied = requireSession(request);
+  if (denied) return denied;
   try {
     return Response.json({ snapshots: await snapshots() }, { headers });
   } catch {
-    return Response.json({ error: "Could not load indexed snapshots." }, { status: 503, headers });
+    return databaseUnavailable();
   }
 }
 
@@ -38,12 +44,21 @@ const importErrors = {
 } as const;
 
 export async function POST(request: Request) {
+  const denied = requireSession(request);
+  if (denied) return denied;
   const json = await readJson(request, 1024);
   if (!json.ok) return json.response;
   const body = bodySchema.safeParse(json.value);
   if (!body.success) return Response.json({ error: "Only the configured public Unity repository can be imported." }, { status: 400, headers });
   if (importing) return Response.json({ error: "An import is already running. Try again shortly." }, { status: 409, headers });
   importing = true;
+  try {
+    // Check both indexed tables before opening the stream or calling GitHub.
+    await snapshots("0");
+  } catch {
+    importing = false;
+    return databaseUnavailable();
+  }
   const encoder = new TextEncoder();
   let cancelled = false;
   const stream = new ReadableStream<Uint8Array>({
@@ -54,7 +69,6 @@ export async function POST(request: Request) {
       };
       try {
         send({ type: "stage", stage: "discovering" });
-        await getPool().query("SELECT 1");
         const repo = await importRepositoryWithFiles(body.data.url);
         const files = repo.files.filter((file) => shouldIndexFile(file.path, file.sizeBytes));
         if (files.length > 1_000) {

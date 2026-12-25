@@ -8,6 +8,16 @@ export async function readJson(request: Request, maxBytes: number) {
   if (!jsonContentType.test(request.headers.get("Content-Type")?.trim() ?? "")) {
     return failure(415, "Content-Type must be application/json with UTF-8 encoding.");
   }
+  const body = await readText(request, maxBytes);
+  if (!body.ok) return body;
+  try {
+    return { ok: true, value: JSON.parse(body.value) as unknown } as const;
+  } catch {
+    return failure(400, "Expected a JSON request body.");
+  }
+}
+
+export async function readText(request: Request, maxBytes: number) {
   const tooLarge = () => failure(413, "Request body is too large.");
   const invalid = () => failure(400, "Expected a JSON request body.");
   const length = request.headers.get("Content-Length");
@@ -32,7 +42,7 @@ export async function readJson(request: Request, maxBytes: number) {
       if (size > maxBytes) return tooLarge();
       text += decoder.decode(next.value, { stream: true });
     }
-    return { ok: true, value: JSON.parse(text + decoder.decode()) as unknown } as const;
+    return { ok: true, value: text + decoder.decode() } as const;
   } catch {
     return invalid();
   } finally {

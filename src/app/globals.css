@@ -3,6 +3,7 @@
 :root { color-scheme: dark; background: #0d1113; color: #e6eeec; font-family: system-ui, sans-serif; }
 body { margin: 0; background: radial-gradient(ellipse at 35% 0, #192c28 0, transparent 45rem); }
 .shell { width: min(75rem, 100%); margin: 0 auto; padding: 0 clamp(1rem, 4vw, 3rem) 3rem; }
+.session-toolbar { padding-bottom: 0; text-align: right; }
 .masthead { min-height: 4.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-bottom: 1px solid #354340; }
 .brand { font-weight: 750; letter-spacing: -.03em; }
 .brand span { display: inline-grid; place-items: center; width: 2rem; height: 2rem; border: 1px solid #42645b; border-radius: .5rem; margin-right: .35rem; color: #9ce6cb; font: 700 1rem monospace; }

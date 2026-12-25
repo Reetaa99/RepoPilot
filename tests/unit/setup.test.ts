@@ -12,6 +12,8 @@ test("the example environment has no credentials and points at local PostgreSQL"
     DATABASE_URL:
       "postgresql://repopilot:YOUR_LOCAL_POSTGRES_PASSWORD@localhost:5432/repopilot",
     GITHUB_TOKEN: "YOUR_GITHUB_TOKEN",
+    APP_ACCESS_PASSWORD: "YOUR_APP_ACCESS_PASSWORD",
+    SESSION_SECRET: "YOUR_SESSION_SECRET",
     POSTGRES_PASSWORD: "YOUR_LOCAL_POSTGRES_PASSWORD",
   };
   expect(

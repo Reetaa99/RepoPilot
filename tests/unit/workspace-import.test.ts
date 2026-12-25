@@ -1,4 +1,5 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { adminCookie, configureSession } from "../session-fixture";
 import { POST } from "../../src/app/api/repositories/route";
 import { storeCodeChunks } from "../../src/lib/db/code-chunks";
 import { getPool } from "../../src/lib/db/pool";
@@ -20,10 +21,11 @@ const snapshot = { id: "1", fullName, commitSha, chunks: 1 };
 const repo = { id: 123, fullName, commitSha, url: allowedRepositoryUrl, description: null, defaultBranch: "main", treeSha: "b".repeat(40) };
 const readBlob = vi.fn();
 const request = (url: string) => new Request("http://localhost/api/repositories", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+  method: "POST", headers: { "Content-Type": "application/json", cookie: adminCookie() }, body: JSON.stringify({ url }),
 });
 
 beforeEach(() => {
+  configureSession();
   vi.resetAllMocks();
   vi.mocked(getPool).mockReturnValue({ query: vi.fn().mockResolvedValue({ rows: [snapshot] }) } as unknown as ReturnType<typeof getPool>);
   vi.mocked(importRepositoryWithFiles).mockResolvedValue({ ...repo, files: [
@@ -35,6 +37,8 @@ beforeEach(() => {
   vi.mocked(saveRepository).mockResolvedValue({ ...repo, id: snapshot.id, githubRepositoryId: "123" });
   vi.mocked(storeCodeChunks).mockResolvedValue({ inserted: 1, duplicates: 0, failures: [] });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 test("streams concrete progress, filters files, and reports the stored snapshot", async () => {
   const response = await POST(request(allowedRepositoryUrl));

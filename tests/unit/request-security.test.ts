@@ -1,4 +1,5 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { adminCookie, configureSession } from "../session-fixture";
 import { POST as chat } from "../../src/app/api/chat/route";
 import { GET as list, POST as repositories } from "../../src/app/api/repositories/route";
 import { answerRepository } from "../../src/lib/ai/answer-repository";
@@ -16,12 +17,26 @@ const secret = "postgres://user:private-fixture@internal.host/data";
 const validChat = { repositoryId: "1", commitSha: "a".repeat(40), question: "何をする？" };
 const type = { "Content-Type": "application/json" };
 const request = (body: BodyInit, headers: Record<string, string> = type) =>
-  new Request("http://localhost/api", { method: "POST", body, headers, duplex: "half" } as RequestInit);
+  new Request("http://localhost/api", { method: "POST", body, headers: { ...headers, cookie: adminCookie() }, duplex: "half" } as RequestInit);
 
 beforeEach(() => {
+  configureSession();
   vi.resetAllMocks();
   vi.mocked(answerRepository).mockRejectedValue(new Error(secret));
   vi.mocked(getPool).mockImplementation(() => { throw new Error(secret); });
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+test("rejects unauthenticated API requests before reading the body or calling dependencies", async () => {
+  const req = new Request("http://localhost/api", { method: "POST", body: "invalid" });
+  for (const response of [await chat(req), await repositories(req), await list(new Request(req.url))]) {
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Sign in required." });
+  }
+  expect(req.bodyUsed).toBe(false);
+  expect(answerRepository).not.toHaveBeenCalled();
+  expect(getPool).not.toHaveBeenCalled();
 });
 
 test.each([[chat, 16 * 1024], [repositories, 1024]] as const)("rejects oversized declared and streamed bodies (%#)", async (post, limit) => {
@@ -76,9 +91,16 @@ test("sanitizes malformed JSON, failed body streams, and route errors", async ()
   const failedChat = await chat(request(JSON.stringify(validChat)));
   expect(failedChat.status).toBe(503);
   expect(await failedChat.json()).toEqual({ error: "Could not retrieve repository context." });
-  const failedList = await list();
+  const failedList = await list(new Request("http://localhost/api", { headers: { cookie: adminCookie() } }));
   expect(failedList.status).toBe(503);
-  expect(await failedList.json()).toEqual({ error: "Could not load indexed snapshots." });
+  const error = { error: "Snapshot storage is unavailable. Check that PostgreSQL is running and migrations have been applied." };
+  expect(await failedList.json()).toEqual(error);
+  for (let i = 0; i < 2; i++) {
+    const failedImport = await repositories(request(JSON.stringify({ url: allowedRepositoryUrl })));
+    expect(failedImport.status).toBe(503);
+    expect(await failedImport.json()).toEqual(error);
+  }
+  expect(importRepositoryWithFiles).not.toHaveBeenCalled();
 });
 
 test("never streams a GitHub error's raw message or details", async () => {

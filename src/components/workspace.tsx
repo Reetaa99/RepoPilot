@@ -6,6 +6,12 @@ import { citationHref, type ChatAnswer, type ImportEvent, type Snapshot } from "
 type Turn = { question: string; result?: ChatAnswer; error?: string };
 const stageLabels = { discovering: "Resolving GitHub commit", reading: "Reading and chunking files", embedding: "Embedding and storing chunks" };
 
+function signInAgain() {
+  // Drop the workspace's in-memory answers and snapshots when the session ends.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.assign("/login");
+}
+
 async function readImport(response: Response, onEvent: (event: ImportEvent) => void) {
   if (!response.ok || !response.body) {
     throw new Error((await response.json().catch(() => null))?.error ?? "Could not start import.");
@@ -57,6 +63,7 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [selected, setSelected] = useState("");
   const [listState, setListState] = useState<"loading" | "loaded" | "error">("loading");
+  const [listError, setListError] = useState("");
   const [progress, setProgress] = useState<Extract<ImportEvent, { type: "stage" }> | null>(null);
   const [report, setReport] = useState<Extract<ImportEvent, { type: "complete" }> | null>(null);
   const [importing, setImporting] = useState(false);
@@ -69,13 +76,23 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
   const loadSnapshots = useCallback(async (signal?: AbortSignal) => {
     try {
       const response = await fetch("/api/repositories", { signal });
+      if (signal?.aborted) return;
+      if (response.status === 401) { signInAgain(); return; }
+      if (response.status === 503) {
+        setListError("Snapshot storage is unavailable. Check PostgreSQL and migrations, then retry.");
+        setListState("error");
+        return;
+      }
       if (!response.ok) throw new Error();
       const data = (await response.json()).snapshots as Snapshot[];
       setSnapshots(data);
       setSelected((id) => data.some((item) => item.id === id) ? id : (data.find((item) => item.chunks > 0) ?? data[0])?.id ?? "");
       setListState("loaded");
     } catch {
-      if (!signal?.aborted) setListState("error");
+      if (!signal?.aborted) {
+        setListError("Could not load snapshots.");
+        setListState("error");
+      }
     }
   }, []);
 
@@ -98,6 +115,7 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
       const response = await fetch("/api/repositories", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
       });
+      if (response.status === 401) { signInAgain(); return; }
       await readImport(response, (update) => {
         if (update.type === "stage") setProgress(update);
         if (update.type === "complete") {
@@ -129,6 +147,7 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repositoryId: snapshot.id, commitSha: snapshot.commitSha, question: text }),
       });
+      if (response.status === 401) { signInAgain(); return; }
       const data = await response.json();
       update = response.ok ? { question: text, result: data } : { question: text, error: data.error ?? "Could not get an answer." };
     } catch {
@@ -159,7 +178,7 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
         <div className="snapshot">
           <label htmlFor="snapshot">Indexed snapshot</label>
           {listState === "loading" && <p role="status" className="muted">Loading snapshots…</p>}
-          {listState === "error" && <p role="alert" className="error">Could not load snapshots. <button className="link-button" type="button" onClick={() => { setListState("loading"); void loadSnapshots(); }} disabled={importing || asking}>Retry</button></p>}
+          {listState === "error" && <p role="alert" className="error">{listError} <button className="link-button" type="button" onClick={() => { setListState("loading"); void loadSnapshots(); }} disabled={importing || asking}>Retry</button></p>}
           {listState === "loaded" && !snapshots.length && <p className="muted">No snapshots yet. Import a repository to get started.</p>}
           {!!snapshots.length && <select id="snapshot" value={selected} disabled={importing || asking} onChange={(e) => { setSelected(e.target.value); setTurns([]); setReport(null); }}>
             {snapshots.map((item) => <option key={item.id} value={item.id}>{item.fullName} · {item.commitSha.slice(0, 8)}</option>)}
