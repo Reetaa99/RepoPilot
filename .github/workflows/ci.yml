@@ -1,0 +1,43 @@
+name: CI
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: PostgreSQL integration tests
+        env:
+          COMPOSE_PROJECT_NAME: repopilot-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          POSTGRES_PASSWORD: ci-only-password
+          DATABASE_URL: postgresql://repopilot:ci-only-password@127.0.0.1:5432/repopilot
+        run: |
+          compose() { docker compose --project-name "${COMPOSE_PROJECT_NAME:?}" --env-file /dev/null --file docker-compose.yml "$@"; }
+          trap 'compose down --volumes' EXIT
+          compose up --wait --wait-timeout 90 db
+          # The npm script requires this file; CI provides DATABASE_URL via env.
+          touch .env.local
+          npm run test:integration
+      - name: Production build
+        run: npm run build
