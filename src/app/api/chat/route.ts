@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { answerRepository } from "../../../lib/ai/answer-repository";
+import { requireSession } from "../../../lib/auth/session";
 import { readJson } from "../../../lib/http/read-json";
 import { snapshotFields } from "../../../lib/tools/schemas";
 
@@ -13,6 +14,8 @@ function json(body: unknown, status = 200) {
 }
 
 export async function POST(request: Request) {
+  const denied = requireSession(request);
+  if (denied) return denied;
   // Leave room for a 2,000-character question even with JSON Unicode escapes.
   const body = await readJson(request, 16 * 1024);
   if (!body.ok) return body.response;

@@ -1,6 +1,6 @@
 # RepoPilot
 
-RepoPilot is a Next.js workspace for importing the supported public Unity repository and asking questions with commit-pinned citations. MCP is not implemented yet.
+RepoPilot is a Next.js workspace for importing the supported public Unity repository and asking questions with commit-pinned citations. It also provides a local MCP stdio server.
 
 ## Run the app and checks
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. The workspace renders without credentials; listing snapshots needs a working `DATABASE_URL`, and chat needs `OPENAI_API_KEY`. To try an existing index, select a snapshot and ask **How are pickups collected?** Follow its citation to the pinned GitHub commit and lines. To index the current default-branch commit, choose **Use the supported Unity repository**, then **Import and index**. Set a server-side `GITHUB_TOKEN` in `.env.local` for full imports: per-blob requests can exhaust the anonymous quota. The page reports real progress and embedding failures rather than marking a failed import as complete. Use locally; add authentication and rate limits before exposing the workspace.
+Open `http://localhost:3000` and sign in as described below. Listing snapshots needs a working `DATABASE_URL`, and chat needs `OPENAI_API_KEY`. To try an existing index, select a snapshot and ask **How are pickups collected?** Follow its citation to the pinned GitHub commit and lines. To index the current default-branch commit, choose **Use the supported Unity repository**, then **Import and index**. Set a server-side `GITHUB_TOKEN` in `.env.local` for full imports: per-blob requests can exhaust the anonymous quota. The page reports real progress and embedding failures rather than marking a failed import as complete.
 
 ```bash
 npm run lint
@@ -35,6 +35,12 @@ const githubToken = process.env.GITHUB_TOKEN;
 ```
 
 `OPENAI_API_KEY` will authenticate requests to OpenAI, `DATABASE_URL` tells the PostgreSQL client where and how to connect, and `GITHUB_TOKEN` will authenticate GitHub REST API requests when configured. Keep them out of client props, HTTP responses, and logs. Do not prefix them with `NEXT_PUBLIC_`.
+
+## Single-admin sign-in
+
+Set `APP_ACCESS_PASSWORD` to a strong, unique password and `SESSION_SECRET` to an independent random value (generate one with `openssl rand -hex 32`). Set both on the server or in your ignored `.env.local`; example placeholders do not enable sign-in. Visit `/login` and use **Sign out** in the workspace to clear the browser session.
+
+The workspace and chat/repository APIs require a signed session cookie that expires after eight hours. Use HTTPS in production: the cookie is `HttpOnly`, `SameSite=Strict`, and `Secure` in production. The login and logout POSTs require a same-origin request; preserve the public origin when configuring a reverse proxy. Sign-out clears the browser cookie; rotating either credential invalidates all existing sessions. Keep the app private or rate-limit sign-in and API traffic before exposing it publicly. Local MCP stdio does not use web authentication.
 
 ## Start local PostgreSQL with pgvector
 
@@ -86,7 +92,7 @@ Expect `[1,2,3]`. If port `5432` is already taken, choose a different host port 
 
 Send `POST /api/chat` with a JSON body containing `repositoryId` (the internal PostgreSQL ID as a string, not the GitHub ID), `commitSha` (the full 40-character lowercase SHA), and `question` (1–2,000 characters). The API sends the top five hybrid hits with numbered source lines to the OpenAI Responses API. The model cites only retrieved chunk IDs and inclusive line ranges. The server verifies each range and returns the repository path, commit SHA, and exact excerpt from the stored source. Runtime claims still require implementation code. For supported `.unity` and `.prefab` fields (NavMesh reference file ID, tag, collider trigger), the server can report a literal value from the exact cited line without inferring runtime behavior.
 
-A valid request without enough verified evidence returns `insufficient_context`; invalid input returns HTTP 400, a generation failure returns 502, and a retrieval failure returns 503. This is a local-development endpoint; add authentication and rate limits before exposing it publicly. Automated tests mock OpenAI and do not need real API credentials.
+A valid request without enough verified evidence returns `insufficient_context`. Missing or invalid sessions return HTTP 401, invalid input returns 400, a generation failure returns 502, and a retrieval failure returns 503. Automated tests mock OpenAI and do not need real API credentials.
 
 ## Read-only repository tools (Stage G)
 
