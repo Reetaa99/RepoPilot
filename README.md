@@ -97,16 +97,19 @@ RepoPilot also ships a standalone local MCP server using the official TypeScript
 ```json
 {
   "command": "node",
-  "args": ["--env-file-if-exists=/absolute/path/to/repopilot/.env.local", "/absolute/path/to/repopilot/scripts/mcp.mjs"]
+  "args": [
+    "--env-file-if-exists=/absolute/path/to/repopilot/.env.local",
+    "/absolute/path/to/repopilot/scripts/mcp.mjs"
+  ]
 }
 ```
 
 Set `DATABASE_URL` in the server environment or `.env.local`. Optionally set `OPENAI_API_KEY` to enable vector search; without it, `search_code` falls back to keyword search. Each MCP call requires the internal `repositoryId` as a string and the matching full lowercase `commitSha` of an indexed snapshot.
 
-| Tool | Additional arguments | Result |
-| --- | --- | --- |
-| `search_code` | `query` (1–2,000 characters) | Up to five ranked indexed chunks |
-| `read_file` | `path`, `startLine`, `endLine` | Exact inclusive range of up to 80 indexed lines, with no partial result if there is a gap |
+| Tool          | Additional arguments           | Result                                                                                    |
+| ------------- | ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `search_code` | `query` (1–2,000 characters)   | Up to five ranked indexed chunks                                                          |
+| `read_file`   | `path`, `startLine`, `endLine` | Exact inclusive range of up to 80 indexed lines, with no partial result if there is a gap |
 
 The server doesn't read working-tree files, fetch URLs, run commands, or write to the database. A connected local client can read any indexed snapshot it can identify in the configured database; snapshot validation is not per-user authorization. Use a trusted local host and a dedicated read-only database role where possible. Do not expose this server publicly as-is.
 
@@ -119,3 +122,13 @@ With the existing 386-chunk Unity snapshot in `DATABASE_URL`, run `npm run eval:
 - Accept only public GitHub repositories via the GitHub REST API. Treat submitted URLs and repository content as untrusted. Never fetch arbitrary URLs or execute, install, or build imported code.
 - Keep credentials out of Git and browser bundles. Track only `.env.example`, and never use `NEXT_PUBLIC_` for secrets.
 - Derive citation paths, line ranges, and commit SHAs from retrieved source records, not from model-generated metadata.
+
+## Continuous Integration
+
+Pull requests to `main` automatically run GitHub Actions:
+
+- Lint
+- TypeScript type checking
+- Unit tests
+- PostgreSQL integration tests (pgvector)
+- Production build
