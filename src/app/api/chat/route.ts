@@ -4,6 +4,7 @@ import { requireSession } from "../../../lib/auth/session";
 import { readJson } from "../../../lib/http/read-json";
 import { limitRequest } from "../../../lib/http/rate-limit";
 import { snapshotFields } from "../../../lib/tools/schemas";
+import { localOnly } from "../../../lib/deployment";
 
 const input = z.strictObject({
   ...snapshotFields,
@@ -15,6 +16,8 @@ function json(body: unknown, status = 200) {
 }
 
 export async function POST(request: Request) {
+  const disabled = localOnly();
+  if (disabled) return disabled;
   const denied = requireSession(request);
   if (denied) return denied;
   // Leave room for a 2,000-character question even with JSON Unicode escapes.

@@ -1,4 +1,7 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { deploymentMode } from "../../lib/deployment";
 
 async function LoginError({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
   if ((await searchParams).error !== "1") return null;
@@ -6,6 +9,12 @@ async function LoginError({ searchParams }: Pick<PageProps<"/login">, "searchPar
 }
 
 export default function Login({ searchParams }: PageProps<"/login">) {
+  return <Suspense fallback={null}><LoginForm searchParams={searchParams} /></Suspense>;
+}
+
+async function LoginForm({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
+  await connection();
+  if (deploymentMode() !== "local") redirect("/");
   return <main className="shell">
     <section className="hero"><h1>Sign in to RepoPilot</h1></section>
     <form className="panel sidebar" action="/api/session" method="post">

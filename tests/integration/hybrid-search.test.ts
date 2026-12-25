@@ -123,6 +123,24 @@ test("requires both scope fields and supports 8 hits and keyword fallback", asyn
   expect(fallback.chunks.map(({ id }) => id)).toEqual((await keywordSearch(scope, query, pool)).slice(0, 5).map(({ id }) => id));
 });
 
+test("bounds hosted keyword results by repository URL, ID, and commit without embeddings", async () => {
+  vi.mocked(embedTexts).mockClear();
+  const options = { limit: 5, repositoryUrl: snapshot.url };
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN READ ONLY");
+    await client.query("SET LOCAL statement_timeout = '3s'");
+    const hits = await keywordSearch(scope, query, client, options);
+    expect(hits).toHaveLength(5);
+    expect(hits.every((hit) => hit.commitSha === scope.commitSha && !hit.path.startsWith("wrong-"))).toBe(true);
+    expect(await keywordSearch(scope, query, client, { ...options, repositoryUrl: "https://github.com/other/repo" })).toEqual([]);
+    expect(await keywordSearch({ ...scope, commitSha: "b".repeat(40) }, query, client, options)).toEqual([]);
+    expect(embedTexts).not.toHaveBeenCalled();
+  } finally {
+    try { await client.query("ROLLBACK"); } finally { client.release(); }
+  }
+});
+
 test.each(["How does the player move?", "PlayerController", "How are pickups collected?"])(
   "retrieves the Unity implementation for %s",
   async (text) => {
