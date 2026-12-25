@@ -25,9 +25,9 @@ let schemaCreated = false;
 let appliedMigrations: string[];
 
 beforeAll(async () => {
-  const connectionString = process.env.DATABASE_URL;
+  const connectionString = process.env.TEST_DATABASE_URL;
   if (!connectionString || !["localhost", "127.0.0.1", "[::1]"].includes(new URL(connectionString).hostname)) {
-    throw new Error("Integration tests require a local DATABASE_URL.");
+    throw new Error("Integration tests require a disposable local TEST_DATABASE_URL.");
   }
   admin = new Pool({ connectionString, connectionTimeoutMillis: 5_000 });
   try {

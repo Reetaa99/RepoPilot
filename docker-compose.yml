@@ -4,9 +4,9 @@ services:
     environment:
       POSTGRES_DB: repopilot
       POSTGRES_USER: repopilot
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.local}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.docker}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres16_data:/var/lib/postgresql/data
     healthcheck:
@@ -14,6 +14,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+
+  db-roles:
+    image: pgvector/pgvector:pg16
+    profiles: [provision]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.docker}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:-}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:-}
+    entrypoint: ["sh", "-s"]
 
 volumes:
   postgres16_data:

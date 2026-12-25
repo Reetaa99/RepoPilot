@@ -10,7 +10,9 @@ test("the example environment has no credentials and points at local PostgreSQL"
   const expected = {
     OPENAI_API_KEY: "YOUR_OPENAI_API_KEY",
     DATABASE_URL:
-      "postgresql://repopilot:YOUR_LOCAL_POSTGRES_PASSWORD@localhost:5432/repopilot",
+      "postgresql://repopilot_app:YOUR_APP_DB_PASSWORD@localhost:5432/repopilot",
+    MIGRATION_DATABASE_URL: "postgresql://repopilot_migration:YOUR_MIGRATION_DB_PASSWORD@localhost:5432/repopilot",
+    MCP_DATABASE_URL: "postgresql://repopilot_mcp:YOUR_MCP_DB_PASSWORD@localhost:5432/repopilot",
     GITHUB_TOKEN: "YOUR_GITHUB_TOKEN",
     APP_ACCESS_PASSWORD: "YOUR_APP_ACCESS_PASSWORD",
     SESSION_SECRET: "YOUR_SESSION_SECRET",
@@ -22,6 +24,9 @@ test("the example environment has no credentials and points at local PostgreSQL"
     IMPORT_RATE_WINDOW_SECONDS: "3600",
     CHAT_MAX_OUTPUT_TOKENS: "2000",
     POSTGRES_PASSWORD: "YOUR_LOCAL_POSTGRES_PASSWORD",
+    APP_DB_PASSWORD: "YOUR_APP_DB_PASSWORD",
+    MIGRATION_DB_PASSWORD: "YOUR_MIGRATION_DB_PASSWORD",
+    MCP_DB_PASSWORD: "YOUR_MCP_DB_PASSWORD",
   };
   expect(
     Object.keys(env).length === Object.keys(expected).length &&

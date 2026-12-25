@@ -62,20 +62,26 @@ Install and start Docker with the Compose plugin, then check `docker compose ver
 cp .env.example .env.local
 ```
 
-Use `.env.docker` for Docker Compose, not `.env.local`. The username, password, and database in the host application's `DATABASE_URL` must match the PostgreSQL service settings. Don't export a different `POSTGRES_PASSWORD` in your shell: it can override the value Compose reads from `.env.docker`. No API credentials are needed to start PostgreSQL.
+Use `.env.docker` for Compose only. Set `POSTGRES_PASSWORD` to the bootstrap password (use the **current** password for an existing volume). Generate separate `APP_DB_PASSWORD`, `MIGRATION_DB_PASSWORD`, and `MCP_DB_PASSWORD` with `openssl rand -hex 32` for each one. Use the corresponding password in each URL from `.env.example`:
+
+- `.env.local`: `DATABASE_URL` for `repopilot_app`. Remove the provisioning passwords and migration URL from this file.
+- `.env.migrate`: `MIGRATION_DATABASE_URL` for `repopilot_migration` (release job only).
+- MCP host environment (or `.env.local` for local use): `MCP_DATABASE_URL` for `repopilot_mcp`.
+
+Keep these files ignored and owner-readable only (`chmod 600`). Don't export stale passwords in your shell: they override the values Compose reads from `.env.docker`. Use `config --quiet`, not plain `config`, to validate without printing credentials.
 
 ```bash
 docker compose --env-file .env.docker config --quiet
 docker compose --env-file .env.docker up -d --wait db
-docker compose --env-file .env.docker ps
+docker compose --env-file .env.docker run --rm -T db-roles < docker/postgres/provision-roles.sh
+npm run db:migrate
 ```
 
 Compose starts PostgreSQL 16 with pgvector and publishes it on `127.0.0.1:5432` only. The `postgres16_data` volume keeps its data separate from any previous PostgreSQL 17 volume. Next.js runs on your host and the server-side pool uses `DATABASE_URL`.
 
-```bash
-npm run db:migrate
-npm run test:integration
-```
+Provisioning is explicit, not a startup hook. For an existing volume, back up first and stop web/MCP processes before switching. The provisioning step preserves data and transfers ownership of the existing application tables and migration ledger to the migration role. `db:migrate` retains the existing ledger and applies runtime grants even when there are no pending migrations. Do not delete or recreate the volume. If permissions were customized outside this setup, review the existing grants before cutover.
+
+The app can read and insert repositories and chunks, and update only `full_name`, `url`, `description`, and `default_branch` on repositories. MCP can only read the two app tables. Neither is a schema owner. To run the PostgreSQL suites yourself, use a **disposable** Compose project and volume. Set `TEST_DATABASE_URL` to its bootstrap URL for `npm run test:integration`; those tests create and drop schemas. After provisioning and migrating that disposable database, set `TEST_APP_DATABASE_URL` and `TEST_MCP_DATABASE_URL` to its restricted URLs for `npm run test:db-permissions`. Neither test command loads `.env.local`.
 
 `db:migrate` applies checked-in SQL and records applied filenames in `schema_migrations`. The schema keeps one repository row per GitHub repository ID and commit, and one chunk per snapshot, path, and line range. Identical content at different paths keeps both citations but reuses the vector within that snapshot. Embeddings use `text-embedding-3-small` with 1,536 dimensions. The integration tests create and drop a separate local schema and stub all embedding HTTP requests; `npm test` does not need a database.
 
@@ -98,7 +104,13 @@ try {
 JS
 ```
 
-Expect `[1,2,3]`. If port `5432` is already taken, choose a different host port in `docker-compose.yml` and match it in `.env.local`. To stop PostgreSQL and retain its data, run `docker compose --env-file .env.docker down`. Changing `POSTGRES_PASSWORD` does not update an existing database volume. `down --volumes` deletes the stored data; use it only if you intend to start over.
+Expect `[1,2,3]`. If port `5432` is already taken, set `POSTGRES_PORT` in `.env.docker` and match it in all three URLs. To stop PostgreSQL and retain its data, run `docker compose --env-file .env.docker down`. Changing `POSTGRES_PASSWORD` does not update an existing database volume. `down --volumes` deletes the stored data; use it only if you intend to start over.
+
+### Production secrets and rotation
+
+Inject the app URL and API/session credentials only at runtime; give the MCP host only its own URL and any optional embedding key. Keep the bootstrap and migration credentials out of the web service, CI, build arguments, and images. For a remote database use TLS with certificate verification. Disable request-body and credential-header logging at the proxy/platform, including `Authorization`, `Cookie`, and `Set-Cookie`; never log DSNs or enable SDK debug logging in production.
+
+To rotate a database role password, generate a new value, update `.env.docker`, rerun `db-roles`, and update the corresponding injected URL. Restart the web app and reconnect/restart MCP so pooled connections use the new credentials. Password rotation does not disconnect existing database sessions; terminate old sessions administratively if a credential was exposed. Rotate the bootstrap password separately inside PostgreSQL (e.g. with `psql`'s `\password`) and then update `.env.docker`. Rotate GitHub/OpenAI credentials at their provider, restart the affected process, then revoke replaced credentials. Rotating either web sign-in credential invalidates all existing sessions.
 
 ## Ask a question about an indexed snapshot
 
@@ -122,7 +134,7 @@ RepoPilot also ships a standalone local MCP server using the official TypeScript
 }
 ```
 
-Set `DATABASE_URL` in the server environment or `.env.local`. Optionally set `OPENAI_API_KEY` to enable vector search; without it, `search_code` falls back to keyword search. Each MCP call requires the internal `repositoryId` as a string and the matching full lowercase `commitSha` of an indexed snapshot.
+Set `MCP_DATABASE_URL` in the MCP host environment or `.env.local`. Optionally set `OPENAI_API_KEY` to enable vector search; without it, `search_code` falls back to keyword search. Each MCP call requires the internal `repositoryId` as a string and the matching full lowercase `commitSha` of an indexed snapshot.
 
 | Tool          | Additional arguments           | Result                                                                                    |
 | ------------- | ------------------------------ | ----------------------------------------------------------------------------------------- |

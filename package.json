@@ -13,10 +13,11 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest watch",
-    "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
+    "db:migrate": "node --env-file-if-exists=.env.migrate scripts/migrate.mjs",
     "mcp": "node --env-file-if-exists=.env.local scripts/mcp.mjs",
     "eval:unity": "node --env-file-if-exists=.env.local scripts/evaluate-unity.mjs",
-    "test:integration": "node --env-file=.env.local node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts"
+    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "test:db-permissions": "node tests/db-permissions.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
