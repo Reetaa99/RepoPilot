@@ -114,7 +114,8 @@ function createGitHubClient(input: unknown) {
   }
 
   const token = process.env.GITHUB_TOKEN?.trim();
-  return new Octokit({ auth: token || undefined });
+  const quiet = () => {};
+  return new Octokit({ auth: token || undefined, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } });
 }
 
 async function readRepositoryMetadata(octokit: Octokit) {

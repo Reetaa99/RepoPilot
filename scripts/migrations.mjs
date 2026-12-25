@@ -2,8 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 
 const directory = new URL("../docker/postgres/migrations/", import.meta.url);
 
-/** @param {import("pg").Pool} pool */
-export async function applyMigrations(pool) {
+/** @param {import("pg").Pool} pool @param {string} [grants] */
+export async function applyMigrations(pool, grants) {
   const files = (await readdir(directory)).filter((name) => /^\d+_.+\.sql$/.test(name)).sort();
   const client = await pool.connect();
   try {
@@ -20,6 +20,7 @@ export async function applyMigrations(pool) {
       await client.query("INSERT INTO schema_migrations (filename) VALUES ($1)", [filename]);
       applied.push(filename);
     }
+    if (grants) await client.query(grants);
     await client.query("COMMIT");
     return applied;
   } catch (error) {

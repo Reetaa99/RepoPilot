@@ -30,14 +30,21 @@ jobs:
       - name: PostgreSQL integration tests
         env:
           COMPOSE_PROJECT_NAME: repopilot-ci-${{ github.run_id }}-${{ github.run_attempt }}
-          POSTGRES_PASSWORD: ci-only-password
-          DATABASE_URL: postgresql://repopilot:ci-only-password@127.0.0.1:5432/repopilot
         run: |
+          export POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          export APP_DB_PASSWORD=$(openssl rand -hex 32)
+          export MIGRATION_DB_PASSWORD=$(openssl rand -hex 32)
+          export MCP_DB_PASSWORD=$(openssl rand -hex 32)
+          export TEST_DATABASE_URL="postgresql://repopilot:$POSTGRES_PASSWORD@127.0.0.1:5432/repopilot"
+          export TEST_APP_DATABASE_URL="postgresql://repopilot_app:$APP_DB_PASSWORD@127.0.0.1:5432/repopilot"
+          export TEST_MCP_DATABASE_URL="postgresql://repopilot_mcp:$MCP_DB_PASSWORD@127.0.0.1:5432/repopilot"
+          export MIGRATION_DATABASE_URL="postgresql://repopilot_migration:$MIGRATION_DB_PASSWORD@127.0.0.1:5432/repopilot"
           compose() { docker compose --project-name "${COMPOSE_PROJECT_NAME:?}" --env-file /dev/null --file docker-compose.yml "$@"; }
           trap 'compose down --volumes' EXIT
           compose up --wait --wait-timeout 90 db
-          # The npm script requires this file; CI provides DATABASE_URL via env.
-          touch .env.local
+          compose run --rm -T db-roles < docker/postgres/provision-roles.sh
+          npm run db:migrate
+          npm run test:db-permissions
           npm run test:integration
       - name: Production build
         run: npm run build

@@ -29,9 +29,9 @@ let chunkId: string;
 let manifestId: string;
 
 beforeAll(async () => {
-  const connectionString = process.env.DATABASE_URL;
+  const connectionString = process.env.TEST_DATABASE_URL;
   if (!connectionString || !["localhost", "127.0.0.1", "[::1]"].includes(new URL(connectionString).hostname)) {
-    throw new Error("Integration tests require a local DATABASE_URL.");
+    throw new Error("Integration tests require a disposable local TEST_DATABASE_URL.");
   }
   admin = new Pool({ connectionString, connectionTimeoutMillis: 5_000 });
   try {
@@ -155,11 +155,11 @@ test("executes a Responses search_code call through the existing hybrid search",
 });
 
 test("connects over MCP stdio and runs both tools against the isolated PostgreSQL snapshot", async () => {
-  const url = new URL(process.env.DATABASE_URL!);
+  const url = new URL(process.env.TEST_DATABASE_URL!);
   url.searchParams.set("options", `-c search_path=${schema},public`);
   const client = new Client({ name: "repopilot-test", version: "0.1.0" });
   const transport = new StdioClientTransport({ command: process.execPath, args: ["scripts/mcp.mjs"],
-    env: { DATABASE_URL: url.toString(), OPENAI_API_KEY: "" }, stderr: "pipe" });
+    env: { MCP_DATABASE_URL: url.toString(), OPENAI_API_KEY: "" }, stderr: "pipe" });
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();

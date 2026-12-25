@@ -13,7 +13,7 @@ registerHooks({ resolve(specifier, context, next) {
 
 let pool;
 try {
-  const connectionString = process.env.DATABASE_URL?.trim();
+  const connectionString = process.env.MCP_DATABASE_URL?.trim();
   if (!connectionString) throw new Error("Missing configuration");
   const url = new URL(connectionString);
   url.searchParams.set("options", `${url.searchParams.get("options") ?? ""} -c default_transaction_read_only=on`.trim());
