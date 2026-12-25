@@ -15,6 +15,7 @@
     "test:watch": "vitest watch",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
     "mcp": "node --env-file-if-exists=.env.local scripts/mcp.mjs",
+    "eval:unity": "node --env-file-if-exists=.env.local scripts/evaluate-unity.mjs",
     "test:integration": "node --env-file=.env.local node_modules/vitest/vitest.mjs run --config vitest.integration.config.mts"
   },
   "dependencies": {

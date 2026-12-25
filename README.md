@@ -84,7 +84,7 @@ Expect `[1,2,3]`. If port `5432` is already taken, choose a different host port 
 
 ## Ask a question about an indexed snapshot
 
-Send `POST /api/chat` with a JSON body containing `repositoryId` (the internal PostgreSQL ID as a string, not the GitHub ID), `commitSha` (the full 40-character lowercase SHA), and `question` (1–2,000 characters). The API sends the top five hybrid hits with numbered source lines to the OpenAI Responses API. The model cites only retrieved chunk IDs and inclusive line ranges. The server verifies each range and returns the repository path, commit SHA, and exact excerpt from the stored source. Package metadata alone does not establish that a feature is implemented; each claim must cite implementation code. The model's prose is not a proof of what the code does.
+Send `POST /api/chat` with a JSON body containing `repositoryId` (the internal PostgreSQL ID as a string, not the GitHub ID), `commitSha` (the full 40-character lowercase SHA), and `question` (1–2,000 characters). The API sends the top five hybrid hits with numbered source lines to the OpenAI Responses API. The model cites only retrieved chunk IDs and inclusive line ranges. The server verifies each range and returns the repository path, commit SHA, and exact excerpt from the stored source. Runtime claims still require implementation code. For supported `.unity` and `.prefab` fields (NavMesh reference file ID, tag, collider trigger), the server can report a literal value from the exact cited line without inferring runtime behavior.
 
 A valid request without enough verified evidence returns `insufficient_context`; invalid input returns HTTP 400, a generation failure returns 502, and a retrieval failure returns 503. This is a local-development endpoint; add authentication and rate limits before exposing it publicly. Automated tests mock OpenAI and do not need real API credentials.
 
@@ -109,6 +109,10 @@ Set `DATABASE_URL` in the server environment or `.env.local`. Optionally set `OP
 | `read_file` | `path`, `startLine`, `endLine` | Exact inclusive range of up to 80 indexed lines, with no partial result if there is a gap |
 
 The server doesn't read working-tree files, fetch URLs, run commands, or write to the database. A connected local client can read any indexed snapshot it can identify in the configured database; snapshot validation is not per-user authorization. Use a trusted local host and a dedicated read-only database role where possible. Do not expose this server publicly as-is.
+
+## Unity evaluation (Stage H)
+
+With the existing 386-chunk Unity snapshot in `DATABASE_URL`, run `npm run eval:unity` for a zero-API keyword baseline. `npm run eval:unity -- --mode=hybrid` runs live retrieval only; `npm run eval:unity -- --mode=full` also runs live RAG. Live modes require `OPENAI_API_KEY`. The suite is read-only and prints per-case scores, rankings, latency, and reported token usage as JSON. See the [evaluation report](docs/stage-h-evaluation.md) for the pinned evidence, scoring rules, and observed results.
 
 ## Boundaries for future milestones
 

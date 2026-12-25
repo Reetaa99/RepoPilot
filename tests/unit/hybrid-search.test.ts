@@ -43,3 +43,27 @@ test("caps each scene separately and leaves multiple chunks of a source file eli
   expect(result.vectorStatus).toBe("embedding_unavailable");
   expect(result.chunks.map(({ id }) => id)).toEqual([a.id, b.id, source.id, laterSource.id]);
 });
+
+test("an object-specific scene query keeps at most two non-overlapping chunks per scene", async () => {
+  const path = "Assets/Scenes/MiniGame.unity";
+  const first = hit("1", path, 211, 290);
+  const overlap = hit("2", path, 290, 369);
+  const player = hit("3", path, 1261, 1340);
+  const third = hit("4", path, 1401, 1480);
+  const other = hit("5", "Assets/Scenes/SampleScene.unity");
+  vi.mocked(vectorSearch).mockResolvedValue({ ok: true, chunks: [first, overlap, player, third, other] });
+  vi.mocked(keywordSearch).mockResolvedValue([first, player]);
+  const query = "What m_IsTrigger value is stored on the Player object's collider in MiniGame?";
+  expect((await hybridSearch(scope, query)).chunks.map(({ id }) => id)).toEqual([first.id, player.id, other.id]);
+});
+
+test("keeps the named object's field in the result when RRF favors two other scene chunks", async () => {
+  const path = "Assets/Scenes/MiniGame.unity";
+  const enemy = hit("1", path, 211, 290, "  m_Name: EnemyBody\n  m_IsTrigger: 0");
+  const other = hit("2", path, 2731, 2810, "  m_Name: Other\n  m_IsTrigger: 1");
+  const player = hit("3", path, 1261, 1340, "  m_Name: Player\n  m_IsTrigger: 0");
+  vi.mocked(vectorSearch).mockResolvedValue({ ok: true, chunks: [enemy, other] });
+  vi.mocked(keywordSearch).mockResolvedValue([enemy, player, other]);
+  const query = "What m_IsTrigger value is stored on the Player object's collider in MiniGame?";
+  expect((await hybridSearch(scope, query)).chunks.map(({ id }) => id)).toEqual([player.id, enemy.id]);
+});

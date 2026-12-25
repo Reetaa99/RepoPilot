@@ -78,7 +78,7 @@ const request = (body: unknown) => new Request("http://localhost/api/chat", { me
 test("queries PostgreSQL through Stage D and returns only commit-pinned verified citations", async () => {
   mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
     object: "response", status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
-      status: "answered", claims: [{ explanation: "The trigger deactivates objects tagged PickUp.", evidence: [{ chunkId, startLine: 52, endLine: 54 }] }],
+      status: "answered", claims: [{ explanation: "The trigger deactivates objects tagged PickUp.", serialized: null, evidence: [{ chunkId, startLine: 52, endLine: 54 }] }],
     }) }] }],
   }));
   const response = await POST(request({ repositoryId, commitSha, question }));
@@ -95,7 +95,7 @@ test("queries PostgreSQL through Stage D and returns only commit-pinned verified
 test("abstains on cloud save when the model cites only package metadata", async () => {
   mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
     object: "response", status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
-      status: "answered", claims: [{ explanation: "The dependency implements cloud save synchronization.",
+      status: "answered", claims: [{ explanation: "The dependency implements cloud save synchronization.", serialized: null,
         evidence: [{ chunkId: manifestId, startLine: 52, endLine: 52 }] }],
     }) }] }],
   }));
@@ -120,7 +120,7 @@ test("executes a scoped Responses read_file call and verifies the returned citat
       name: "read_file", arguments: JSON.stringify({ path, startLine: 52, endLine: 54 }) }],
   })).mockResolvedValueOnce(Response.json({ object: "response", status: "completed", output: [{
     type: "message", content: [{ type: "output_text", text: JSON.stringify({ status: "answered", claims: [{
-      explanation: "The trigger deactivates the pickup.", evidence: [{ chunkId: "tool-1-1", startLine: 52, endLine: 54 }],
+      explanation: "The trigger deactivates the pickup.", serialized: null, evidence: [{ chunkId: "tool-1-1", startLine: 52, endLine: 54 }],
     }] }) }],
   }] }));
   const response = await POST(request({ repositoryId, commitSha, question }));
