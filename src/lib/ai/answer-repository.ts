@@ -15,6 +15,7 @@ import { readInput, searchInput, toolDescriptions } from "../tools/schemas";
 import { verifyUnityComponent } from "./unity-component-evidence";
 
 const ANSWER_MODEL = "gpt-4.1-mini";
+const ANSWER_TIMEOUT_MS = 20_000;
 const insufficient = {
   status: "insufficient_context",
   answer: "The retrieved code does not provide enough evidence to answer this question.",
@@ -97,7 +98,7 @@ export async function answerRepository(scope: SearchScope, question: string, poo
   const byId = new Map<string, SearchChunk>(chunks.map((chunk) => [chunk.id, chunk]));
   let parsed: z.infer<typeof output>;
   try {
-    const client = new OpenAI({ apiKey, baseURL: "https://api.openai.com/v1", timeout: 20_000,
+    const client = new OpenAI({ apiKey, baseURL: "https://api.openai.com/v1", timeout: ANSWER_TIMEOUT_MS,
       maxRetries: 0, logLevel: "off", fetchOptions: { redirect: "error" } });
     const input: ResponseInput = [{ role: "user", content: JSON.stringify({ question, sources: chunks.map(numberedSource) }) }];
     const callIds = new Set<string>();
@@ -106,7 +107,7 @@ export async function answerRepository(scope: SearchScope, question: string, poo
         model: ANSWER_MODEL, instructions, input, store: false, max_output_tokens: 2_000,
         tools, parallel_tool_calls: false, tool_choice: callIds.size >= MAX_TOOL_CALLS ? "none" : "auto",
         text: { format: zodTextFormat(output, "repository_answer") },
-      });
+      }, { signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });
       if (response.status !== "completed") return { status: "unavailable" } as const;
       if (response.output.some((item) => item.type === "message" && item.content.some((part) => part.type === "refusal"))) {
         return { ...insufficient, vectorStatus };

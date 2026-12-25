@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { answerRepository } from "../../../lib/ai/answer-repository";
+import { readJson } from "../../../lib/http/read-json";
 import { snapshotFields } from "../../../lib/tools/schemas";
 
 const input = z.strictObject({
@@ -12,13 +13,10 @@ function json(body: unknown, status = 200) {
 }
 
 export async function POST(request: Request) {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return json({ error: "Expected a JSON request body." }, 400);
-  }
-  const parsed = input.safeParse(body);
+  // Leave room for a 2,000-character question even with JSON Unicode escapes.
+  const body = await readJson(request, 16 * 1024);
+  if (!body.ok) return body.response;
+  const parsed = input.safeParse(body.value);
   if (!parsed.success) return json({ error: "Provide a repositoryId, commitSha, and question." }, 400);
 
   const { question, ...scope } = parsed.data;

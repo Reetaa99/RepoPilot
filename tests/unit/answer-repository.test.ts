@@ -27,8 +27,26 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+test("times out while reading a stalled OpenAI response body", async () => {
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  const started = Promise.withResolvers<void>();
+  mockFetch.mockImplementationOnce(async (_url, init) => new Response(new ReadableStream({
+    start(controller) {
+      init?.signal?.addEventListener("abort", () => controller.error(new Error("private upstream details")), { once: true });
+    },
+    pull() { started.resolve(); },
+  }, { highWaterMark: 0 }), { headers: { "Content-Type": "application/json" } }));
+  const result = answerRepository(scope, question);
+  await started.promise;
+  expect(timeout).toHaveBeenCalledWith(20_000);
+  deadline.abort();
+  await expect(result).resolves.toEqual({ status: "unavailable" });
 });
 
 test("uses five scoped hits and derives an exact citation from CRLF source", async () => {

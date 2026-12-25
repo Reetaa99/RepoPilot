@@ -2,6 +2,8 @@ import "server-only";
 
 import OpenAI, { type APIError } from "openai";
 
+const EMBEDDING_TIMEOUT_MS = 15_000;
+
 export const EMBEDDING_MODEL = "text-embedding-3-small";
 export const EMBEDDING_DIMENSIONS = 1536;
 const BATCH_SIZE = 32;
@@ -22,7 +24,7 @@ export function createEmbeddingClient(apiKey: string): OpenAI {
   return new OpenAI({
     apiKey,
     baseURL: "https://api.openai.com/v1",
-    timeout: 15_000,
+    timeout: EMBEDDING_TIMEOUT_MS,
     maxRetries: 0,
     logLevel: "off",
     fetchOptions: { redirect: "error" },
@@ -39,10 +41,12 @@ type Failure = Extract<EmbeddingResult, { ok: false }>;
 
 async function requestBatch(client: OpenAI, input: string[]): Promise<EmbeddingResult[]> {
   for (let attempt = 0; ; attempt++) {
+    // The SDK's fetch timer ends at response headers; keep the body bounded too.
+    const signal = AbortSignal.timeout(EMBEDDING_TIMEOUT_MS);
     try {
       const response = await client.embeddings.create({
         model: EMBEDDING_MODEL, dimensions: EMBEDDING_DIMENSIONS, input, encoding_format: "float",
-      });
+      }, { signal });
       const results: EmbeddingResult[] = input.map(() => ({ ok: false, reason: "invalid_response" }));
       if (response.model !== EMBEDDING_MODEL || !Array.isArray(response.data)) return results;
       const seen = new Set<number>();
@@ -60,7 +64,7 @@ async function requestBatch(client: OpenAI, input: string[]): Promise<EmbeddingR
     } catch (error) {
       const api = error instanceof OpenAI.APIError ? error : undefined;
       const status = api?.status;
-      const timeout = error instanceof OpenAI.APIConnectionTimeoutError || status === 408;
+      const timeout = signal.aborted || error instanceof OpenAI.APIConnectionTimeoutError || status === 408;
       const transient = timeout || error instanceof OpenAI.APIConnectionError ||
         (status === 429 && api?.code !== "insufficient_quota") || (status !== undefined && status >= 500);
       const retryAfterMs = api ? retryAfter(api) : undefined;
