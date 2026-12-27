@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { citationHref, type ChatAnswer, type ImportEvent, type Snapshot } from "../lib/workspace/types";
+import { expressShowcase, findLocalShowcase, localShowcase } from "../lib/supported-repository";
 
 type Turn = { question: string; result?: ChatAnswer; error?: string };
 const stageLabels = { discovering: "Resolving GitHub commit", reading: "Reading and chunking files", embedding: "Embedding and storing chunks" };
+const exampleQuestion = "When do Axios request interceptors run synchronously, and where is the adapter selected?";
 
 function signInAgain() {
   // Drop the workspace's in-memory answers and snapshots when the session ends.
@@ -40,7 +42,7 @@ async function readImport(response: Response, onEvent: (event: ImportEvent) => v
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
-  if (!complete) throw new Error("Import ended before indexing was confirmed. Retry to resume safely.");
+  if (!complete) throw new Error("Import ended before indexing was confirmed. Check the saved snapshot before retrying.");
 }
 
 export function Answer({ result, snapshot }: { result: ChatAnswer; snapshot: Snapshot }) {
@@ -72,6 +74,8 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [asking, setAsking] = useState(false);
   const snapshot = snapshots.find(({ id }) => id === selected);
+  const snapshotTarget = [localShowcase, expressShowcase].find(({ commitSha }) => commitSha === snapshot?.commitSha);
+  const importTarget = findLocalShowcase(url.trim());
 
   const loadSnapshots = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -166,15 +170,17 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
         <form onSubmit={importSnapshot}>
           <label htmlFor="repository-url">GitHub repository URL</label>
           <input id="repository-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/owner/repo" required disabled={importing || asking} />
-          <button type="button" className="link-button" onClick={() => setUrl(repositoryUrl)} disabled={importing || asking}>Use the supported Unity repository</button>
-          <button className="primary import-button" disabled={!url.trim() || importing || asking}>{importing ? "Importing…" : "Import and index"}</button>
+          <button type="button" className="link-button" onClick={() => setUrl(repositoryUrl)} disabled={importing || asking}>Use the pinned Axios repository</button>
+          <button type="button" className="link-button" onClick={() => setUrl(expressShowcase.url)} disabled={importing || asking}>Use the pinned Express repository</button>
+          <p className="muted">Only <code>lib/</code> and <code>index.js</code>{importTarget && <> at <code>{importTarget.commitSha.slice(0, 7)}</code></>} are indexed.</p>
+          <button className="primary import-button" disabled={!importTarget || importing || asking || listState !== "loaded" || snapshots.some((item) => item.commitSha === importTarget?.commitSha)}>{importing ? "Importing…" : "Import and index"}</button>
         </form>
         {progress && <div role="status" className="notice"><strong>{stageLabels[progress.stage]}</strong>
           {progress.total !== undefined && <div>{progress.completed === undefined ? `${progress.total} chunks` : `${progress.completed} / ${progress.total} files checked`}</div>}
           {progress.completed !== undefined && !!progress.total && <progress value={progress.completed} max={progress.total} aria-label="Files checked" />}
         </div>}
         {importError && <p role="alert" className="notice error">{importError}</p>}
-        {report && <p role="status" className="notice">{report.failed ? "Indexing completed with failures. " : "Indexing complete. "}{report.inserted} inserted · {report.reused} reused · {report.failed} failed.{report.failed ? " Import again to retry missing chunks." : ""}</p>}
+        {report && <p role="status" className="notice">{report.failed ? "Indexing completed with failures. " : "Indexing complete. "}{report.inserted} inserted · {report.reused} reused · {report.failed} failed.</p>}
         <div className="snapshot">
           <label htmlFor="snapshot">Indexed snapshot</label>
           {listState === "loading" && <p role="status" className="muted">Loading snapshots…</p>}
@@ -184,13 +190,14 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
             {snapshots.map((item) => <option key={item.id} value={item.id}>{item.fullName} · {item.commitSha.slice(0, 8)}</option>)}
           </select>}
           {snapshot && <div className="snapshot-detail"><span className="tag">{snapshot.chunks ? `${snapshot.chunks} indexed chunks` : "No indexed chunks"}</span><code title={snapshot.commitSha}>{snapshot.commitSha}</code></div>}
+          {snapshot && snapshotTarget && snapshot.chunks !== snapshotTarget.chunks && <p className="muted">This snapshot does not have all {snapshotTarget.chunks} expected chunks. Review it before retrying.</p>}
         </div>
       </aside>
       <section className="panel chat" aria-labelledby="chat-title" aria-busy={asking}>
         <div className="chat-heading"><h2 id="chat-title">Repository chat</h2><span className="tag">SOURCE CITATIONS</span></div>
         <div className="conversation" role="log" aria-label="Conversation">
           {!turns.length && <div className="empty"><strong>{snapshot?.chunks ? "Start with a question" : "Open an indexed snapshot"}</strong><p>{snapshot?.chunks ? "Ask about a class, a feature, or how the code fits together." : "Select an indexed snapshot or import the supported repository to enable chat."}</p>
-            {!!snapshot?.chunks && <button type="button" className="link-button" onClick={() => setQuestion("How are pickups collected?")} disabled={importing}>Try: How are pickups collected?</button>}</div>}
+            {!!snapshot?.chunks && snapshotTarget === localShowcase && <button type="button" className="link-button" onClick={() => setQuestion(exampleQuestion)} disabled={importing}>Try: {exampleQuestion}</button>}</div>}
           {turns.map((turn, index) => <article key={index} className="turn"><p className="question">{turn.question}</p>
             {snapshot && turn.result ? <Answer result={turn.result} snapshot={snapshot} /> : turn.error ? <p role="alert" className="notice error">{turn.error} <button type="button" className="link-button" disabled={asking || importing} onClick={() => setQuestion(turn.question)}>Restore question</button></p> : <p role="status" className="muted">Searching and generating an answer…</p>}
           </article>)}

@@ -3,7 +3,7 @@ import "server-only";
 import type { Pool } from "pg";
 import { getPool } from "../db/pool";
 import { getRepository } from "../db/repositories";
-import { hybridSearch } from "../retrieval/hybrid-search";
+import { hybridSearch, type DeliveredSources } from "../retrieval/hybrid-search";
 import type { SearchChunk, SearchScope } from "../retrieval/search-types";
 import { sliceSource } from "../retrieval/source-lines";
 import { scopedReadInput, scopedSearchInput } from "./schemas";
@@ -36,7 +36,7 @@ async function readIndexedRange(pool: Pool, scope: SearchScope, path: string, st
   return null; // Never fill gaps or present a partial range as complete.
 }
 
-export async function executeRepositoryTool(name: string, input: unknown, pool?: Pool): Promise<ToolResult> {
+export async function executeRepositoryTool(name: string, input: unknown, pool?: Pool, delivered?: DeliveredSources): Promise<ToolResult> {
   const search = name === "search_code";
   if (!search && name !== "read_file") return { ok: false, error: "unknown_tool" };
   const parsed = (search ? scopedSearchInput : scopedReadInput).safeParse(input);
@@ -50,7 +50,7 @@ export async function executeRepositoryTool(name: string, input: unknown, pool?:
     const db = pool ?? getPool();
     if ((await getRepository(repositoryId, db))?.commitSha !== commitSha) return { ok: false, error: "snapshot_not_found" };
     const result = "query" in parsed.data
-      ? await hybridSearch(scope, parsed.data.query, { pool: db, limit: 5 })
+      ? await hybridSearch(scope, parsed.data.query, { pool: db, limit: 5, delivered })
       : { chunks: await readIndexedRange(db, scope, parsed.data.path, parsed.data.startLine, parsed.data.endLine) };
     if (!result.chunks) return { ok: false, error: "range_not_indexed" };
     if (Buffer.byteLength(JSON.stringify(result.chunks)) > MAX_SOURCE_BYTES) return { ok: false, error: "result_too_large" };
