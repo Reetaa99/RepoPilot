@@ -10,7 +10,7 @@ export type ImportEvent =
   | { type: "complete"; snapshot: Snapshot; inserted: number; reused: number; failed: number }
   | { type: "error"; message: string };
 
-export type Citation = { id: number; path: string; startLine: number; endLine: number; commitSha: string };
+export type Citation = { id: number; path: string; startLine: number; endLine: number; commitSha: string; excerpt?: string };
 export type ChatAnswer = { status: "answered" | "insufficient_context"; answer: string; citations: Citation[]; vectorStatus: string };
 
 export function citationHref(snapshot: Snapshot, citation: Citation) {

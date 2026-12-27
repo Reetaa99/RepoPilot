@@ -17,10 +17,5 @@ async function DeploymentWorkspace() {
   const mode = deploymentMode();
   if (mode !== "local") return <DemoWorkspace commitSha={mode === "hosted-demo" ? demoScope()?.commitSha ?? null : null} />;
   if (!validSession((await cookies()).get(sessionCookie)?.value)) redirect("/login");
-  return <>
-    <form className="shell session-toolbar" action="/api/session" method="post">
-      <button className="link-button" name="action" value="logout">Sign out</button>
-    </form>
-    <Workspace repositoryUrl={localShowcase.url} />
-  </>;
+  return <Workspace repositoryUrl={localShowcase.url} />;
 }

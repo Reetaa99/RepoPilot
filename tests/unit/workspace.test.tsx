@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { Answer, Workspace } from "../../src/components/workspace";
+import { CodePreview } from "../../src/components/source";
 import { citationHref } from "../../src/lib/workspace/types";
 
 const snapshot = { id: "1", fullName: "fixture/Unity", chunks: 386, commitSha: "a".repeat(40) };
@@ -13,6 +14,22 @@ test("renders a repository import form, loading state, and disabled empty chat",
   expect(html).toContain("Loading snapshots");
   expect(html).toContain("Open an indexed snapshot");
   expect(html).toMatch(/<textarea[^>]*disabled/);
+  expect(html).toContain('aria-describedby="question-scope"');
+  expect(html).toContain("Each question is independent");
+});
+
+test.each([
+  ["axios.js", "const url = 'https://example.test';\n\nreturn send(url);"],
+  ["types.ts", "interface Result {\r\n  ok: boolean;\r\n}\r\n"],
+  ["Example.cs", "/* first\nsecond */\npublic string Name = @\"<script>\";"],
+])("highlights %s without altering text or numbering an extra line", (path, excerpt) => {
+  const html = renderToStaticMarkup(<CodePreview source={{ path, excerpt, startLine: 10, endLine: 12, href: "#" }} />);
+  const code = html.split("<code>")[1].split("</code>")[0];
+  expect(code).toContain('class="keyword"');
+  expect(code).not.toContain("<script>");
+  expect(Array.from(code.matchAll(/aria-hidden="true">(\d+)</g), (m) => m[1])).toEqual(["10", "11", "12"]);
+  const text = code.replace(/<span aria-hidden="true">\d+<\/span>/g, "").replace(/<\/?span[^>]*>/g, "");
+  expect(text).toEqual(renderToStaticMarkup(<>{excerpt}</>));
 });
 
 test("renders an encoded commit-pinned GitHub citation and escapes answer HTML", () => {
