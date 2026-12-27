@@ -206,7 +206,7 @@ test("rechecks partial tool evidence and accumulates exact citations across sepa
   expect(summarizeAnswerTrace(events.slice(0, 2), targets, scope.commitSha).afterToolsFullCoverage).toBe(false);
   expect(summarizeAnswerTrace(events, targets, scope.commitSha)).toMatchObject({ initialFullCoverage: false, afterToolsFullCoverage: true });
   expect(hybridSearch).toHaveBeenLastCalledWith(scope, "compile check", {
-    limit: 5, pool,
+    limit: 5, pool, delivered: { scope, chunks: expect.anything() },
   });
   const body = JSON.parse(String(mockFetch.mock.calls[2][1]?.body));
   expect(body.instructions).toContain("After each tool result, recheck which links or parts are still unsupported");
@@ -343,7 +343,8 @@ test("skips covered reads and repeated searches, then reserves a tools-disabled 
   expect(last.tool_choice).toBe("none");
   expect(last.input.filter((item: { type: string }) => item.type === "function_call_output").map((item: { output: string }) => JSON.parse(item.output)))
     .toMatchObject([{ ok: false, error: "source_already_supplied", uncovered: [{ startLine: 55, endLine: 56 }] },
-      { ok: true, sources: [] }, { ok: false, error: "search_already_attempted" }]);
+      { ok: true, status: "no_new_evidence", sources: [] }, { ok: false, error: "search_already_attempted" }]);
+  expect(trace).toHaveBeenCalledWith({ stage: "tool_skipped", reason: "no_new_evidence" });
   expect(trace).toHaveBeenLastCalledWith({ stage: "model_abstention", reason: "insufficient_context" });
 });
 

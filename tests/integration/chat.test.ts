@@ -136,7 +136,7 @@ test("rejects a scoped Responses read_file call for lines already supplied and k
   expect(JSON.parse(followup.input.at(-1).output)).toEqual({ ok: false, error: "source_already_supplied", uncovered: [] });
 });
 
-test("executes a Responses search_code call through the existing hybrid search", async () => {
+test("search_code reports no new evidence when the initial hybrid hits exhaust the snapshot", async () => {
   mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
     object: "response", status: "completed", output: [{ type: "function_call", call_id: "call_search",
       name: "search_code", arguments: JSON.stringify({ query: "SetActive" }) }],
@@ -148,10 +148,12 @@ test("executes a Responses search_code call through the existing hybrid search",
   const followup = JSON.parse(String(mockFetch.mock.calls[3][1]?.body));
   const output = followup.input.at(-1);
   expect(output).toMatchObject({ type: "function_call_output", call_id: "call_search" });
-  expect(JSON.parse(output.output)).toMatchObject({ ok: true, vectorStatus: "ok", sources: expect.arrayContaining([
-    expect.objectContaining({ path, code: expect.stringContaining("SetActive(false)") }),
-  ]) });
-  expect(output.output).not.toContain("OtherCommit.cs");
+  expect(JSON.parse(followup.input[0].content).sources).toEqual(expect.arrayContaining([
+    expect.objectContaining({ chunkId, path, code: expect.stringContaining("SetActive(false)") }),
+  ]));
+  expect(JSON.parse(output.output)).toEqual({ ok: true, vectorStatus: "ok", status: "no_new_evidence", sources: [] });
+  expect(JSON.stringify(followup.input)).not.toContain("OtherCommit.cs");
+  expect(mockFetch).toHaveBeenCalledTimes(4);
 });
 
 test("connects over MCP stdio and runs both tools against the isolated PostgreSQL snapshot", async () => {

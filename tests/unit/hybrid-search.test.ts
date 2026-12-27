@@ -1,4 +1,6 @@
+import type { Pool } from "pg";
 import { expect, test, vi } from "vitest";
+import { answerRepository } from "../../src/lib/ai/answer-repository";
 import { hybridSearch } from "../../src/lib/retrieval/hybrid-search";
 import { keywordSearch } from "../../src/lib/retrieval/keyword-search";
 import type { SearchChunk } from "../../src/lib/retrieval/search-types";
@@ -11,6 +13,79 @@ vi.mock("../../src/lib/retrieval/vector-search", () => ({ vectorSearch: vi.fn() 
 const scope = { repositoryId: "1", commitSha: "a".repeat(40) };
 const hit = (id: string, path: string, start_line = 1, end_line = 80, content = ""): SearchChunk => ({
   id, path, start_line, end_line, content, commitSha: scope.commitSha,
+});
+
+const lines = (id: string, start = 1, end = 4, path = "src/main.ts") =>
+  hit(id, path, start, end, Array.from({ length: end - start + 1 }, (_, i) => `run(${start + i});`).join("\n"));
+
+test("backfills before Top5 without changing RRF scores or requerying either channel", async () => {
+  const ranked = Array.from({ length: 12 }, (_, i) => lines(String(i), 1, 4, `src/${i}.ts`));
+  vi.mocked(vectorSearch).mockClear().mockResolvedValue({ ok: true, chunks: ranked });
+  vi.mocked(keywordSearch).mockClear().mockResolvedValue(ranked);
+  const delivered = { scope, chunks: ranked.slice(0, 7) };
+  const result = await hybridSearch(scope, "run", { delivered });
+  expect(result.chunks.map((c) => c.id)).toEqual(["7", "8", "9", "10", "11"]);
+  expect(result.chunks[0].rrfScore).toBe(2 / 68);
+  expect(vectorSearch).toHaveBeenCalledTimes(1);
+  expect(keywordSearch).toHaveBeenCalledTimes(1);
+  expect((await hybridSearch(scope, "run")).chunks.map((c) => c.id)).toEqual(["0", "1", "2", "3", "4"]);
+});
+
+test("unions actual delivered slices, keeping a whole candidate even for one unseen line", async () => {
+  const candidate = lines("1");
+  vi.mocked(vectorSearch).mockResolvedValue({ ok: false, reason: "embedding_unavailable" });
+  vi.mocked(keywordSearch).mockResolvedValue([candidate]);
+  const search = (chunks: SearchChunk[]) => hybridSearch(scope, "run", { delivered: { scope, chunks } });
+  expect((await search([lines("1", 1, 2), lines("2", 4, 4)])).chunks).toMatchObject([candidate]);
+  expect((await search([lines("2", 3, 4), lines("1", 1, 2)])).chunks).toEqual([]);
+  expect((await search([lines("3", 1, 3), lines("4", 2, 4)])).chunks).toEqual([]);
+  expect((await search([lines("1", 1, 2), lines("1", 3, 4)])).chunks).toEqual([]);
+});
+
+test("does not share coverage across requests, repositories, commits or paths", async () => {
+  const candidate = lines("1");
+  vi.mocked(vectorSearch).mockResolvedValue({ ok: true, chunks: [] });
+  vi.mocked(keywordSearch).mockResolvedValue([candidate]);
+  const search = async (prior: typeof scope, chunks: SearchChunk[]) =>
+    (await hybridSearch(scope, "run", { delivered: { scope: prior, chunks } })).chunks;
+  expect(await search(scope, [candidate])).toEqual([]);
+  expect(await search(scope, [])).toMatchObject([candidate]);
+  expect(await search({ ...scope, repositoryId: "2" }, [candidate])).toMatchObject([candidate]);
+  expect(await search({ ...scope, commitSha: "b".repeat(40) }, [candidate])).toMatchObject([candidate]);
+  expect(await search(scope, [{ ...candidate, commitSha: "b".repeat(40) }])).toMatchObject([candidate]);
+  expect(await search(scope, [{ ...candidate, path: "other.ts" }])).toMatchObject([candidate]);
+  expect(await search(scope, [{ ...candidate, content: "truncated" }])).toMatchObject([candidate]);
+});
+
+test("agent citations map a backfilled source to the original ID and exact lines", async () => {
+  const initial = Array.from({ length: 5 }, (_, i) => lines(String(i + 1), 1, 4, `src/${i}.ts`));
+  const fresh = lines("6", 3, 6, initial[0].path);
+  vi.mocked(vectorSearch).mockResolvedValue({ ok: false, reason: "embedding_unavailable" });
+  vi.mocked(keywordSearch).mockResolvedValue([...initial, fresh]);
+  const pool = { query: vi.fn().mockResolvedValue({ rows: [scope] }) } as unknown as Pool;
+  const claim = { factIndex: 0, explanation: "The function runs with five.", serialized: null,
+    evidence: [{ chunkId: "tool-1-1", startLine: 5, endLine: 5 }] };
+  const http = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ object: "response", status: "completed", output: [
+    { type: "function_call", call_id: "search", name: "search_code", arguments: JSON.stringify({ query: "run" }) },
+  ] })).mockResolvedValueOnce(Response.json({ object: "response", status: "completed", output: [
+    { type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({
+      status: "answered", requiredFacts: ["argument"], claims: [claim],
+    }) }] },
+  ] }));
+  vi.stubGlobal("fetch", http);
+  vi.stubEnv("OPENAI_API_KEY", "fixture-only");
+  try {
+    const result = await answerRepository(scope, "What is the argument?", pool);
+    expect(result).toMatchObject({ status: "answered", citations: [{ sourceId: "tool-1-1", chunkId: fresh.id,
+      path: fresh.path, commitSha: scope.commitSha, startLine: 5, endLine: 5, excerpt: "run(5);" }] });
+    const followup = JSON.parse(String(http.mock.calls[1][1]?.body));
+    expect(JSON.parse(followup.input.at(-1).output).sources).toMatchObject([
+      { chunkId: "tool-1-1", path: fresh.path, startLine: 3, endLine: 6 },
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
 
 test("caps scene chunks after fusion and backfills the pickup handler at rank 4", async () => {

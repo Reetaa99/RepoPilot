@@ -205,15 +205,18 @@ export async function answerRepository(scope: SearchScope, question: string, poo
         }
       }
       const result = duplicate ?? (request
-        ? await executeRepositoryTool(name, { ...request, ...scope }, pool)
+        ? await executeRepositoryTool(name, { ...request, ...scope }, pool,
+          "query" in request ? { scope, chunks: byId.values() } : undefined)
         : { ok: false, error: "invalid_input" } as const);
       const delivered = result.ok ? result.chunks.map((chunk, index) => {
         // Alias the bounded slice so the model cannot cite unseen lines of the same DB chunk.
         const chunkId = `tool-${callIds.size}-${index + 1}`;
         return { chunk, chunkId };
       }) : [];
+      const noNewEvidence = result.ok && name === "search_code" && !delivered.length;
       let resultForModel = result.ok ? {
         ok: true, vectorStatus: result.vectorStatus,
+        ...(noNewEvidence ? { status: "no_new_evidence" } : {}),
         sources: delivered.map(({ chunk, chunkId }) => ({ ...numberedSource(chunk), chunkId })),
       } : result;
       const replay = toResponseInputItems(response.output);
@@ -229,6 +232,8 @@ export async function answerRepository(scope: SearchScope, question: string, poo
         }
         trace?.({ stage: "tool_skipped", reason: "continuation_too_large" });
         forceFinal = true;
+      } else if (noNewEvidence) {
+        trace?.({ stage: "tool_skipped", reason: "no_new_evidence" });
       } else if (result.ok) {
         for (const { chunkId, chunk } of delivered) byId.set(chunkId, chunk);
         trace?.({ stage: "tool", sources: delivered.map(({ chunk, chunkId }) => traceSource(chunk, chunkId)) });
