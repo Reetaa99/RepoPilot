@@ -1,6 +1,7 @@
 import { createSession, sessionCookie, sessionSeconds } from "../../../lib/auth/session";
 import { readText } from "../../../lib/http/read-json";
 import { limitRequest } from "../../../lib/http/rate-limit";
+import { localOnly } from "../../../lib/deployment";
 
 function redirect(location: string, token?: string, maxAge = 0) {
   const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
@@ -12,6 +13,8 @@ function redirect(location: string, token?: string, maxAge = 0) {
 }
 
 export async function POST(request: Request) {
+  const disabled = localOnly();
+  if (disabled) return disabled;
   const origin = request.headers.get("Origin");
   const host = request.headers.get("Host");
   // Next can normalize loopback hosts in request.url. Use the incoming Host,

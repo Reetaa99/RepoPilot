@@ -13,13 +13,14 @@ function splitIdentifiers(sql: string) {
     '[._]+', ' ', 'g')`;
 }
 
-export async function keywordSearch(scope: SearchScope, query: string, pool?: Pool): Promise<SearchChunk[]> {
+export async function keywordSearch(scope: SearchScope, query: string, db?: Pick<Pool, "query">,
+  options?: { limit: number; repositoryUrl: string }): Promise<SearchChunk[]> {
   const text = query.trim();
   if (!text) return [];
   const identifier = /^[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*$/u.test(text) ? text : null;
 
   try {
-    const { rows } = await (pool ?? getPool()).query<SearchChunk>(`
+    const { rows } = await (db ?? getPool()).query<SearchChunk>(`
       WITH search_query AS (
         SELECT string_agg(DISTINCT quote_literal(lexeme), ' | ')::tsquery AS terms,
           array_agg(DISTINCT lexeme) AS lexemes,
@@ -39,6 +40,7 @@ export async function keywordSearch(scope: SearchScope, query: string, pool?: Po
         to_tsvector('simple', c.path) || to_tsvector('simple', p.path_words) AS exact_path
       ) AS d
       WHERE c.repository_id = $1 AND r.commit_sha = $2
+        ${options ? "AND r.url = $6" : ""}
         AND (d.document @@ q.terms OR d.exact_content @@ q.exact OR d.exact_path @@ q.exact)
       ORDER BY (CASE WHEN d.exact_content @@ q.exact THEN 2
                      WHEN d.exact_path @@ q.exact THEN 1 ELSE 0 END) DESC,
@@ -48,8 +50,9 @@ export async function keywordSearch(scope: SearchScope, query: string, pool?: Po
           WHERE term.lexeme = ANY(tsvector_to_array(d.document))) DESC,
         ($5::boolean AND c.path ~* '[.](cs|[cm]?[jt]sx?|py|java|kt|go|rs|c|cc|cpp|h|hpp|swift|rb|php|lua|gd)$') DESC,
         ts_rank_cd(d.document, q.terms, 32) DESC NULLS LAST, c.id ASC
-      LIMIT 20
-    `, [scope.repositoryId, scope.commitSha, text, identifier, text.endsWith("?")]);
+      LIMIT ${options ? "$7" : "20"}
+    `, [scope.repositoryId, scope.commitSha, text, identifier, text.endsWith("?"),
+      ...(options ? [options.repositoryUrl, options.limit] : [])]);
     return rows;
   } catch {
     throw new Error("Could not complete keyword search.");

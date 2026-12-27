@@ -114,6 +114,23 @@ To rotate a database role password, generate a new value, update `.env.docker`, 
 
 ## Ask a question about an indexed snapshot
 
+### Hosted portfolio demo (opt-in)
+
+The local Docker and authenticated workspace remain the default. On Vercel, explicitly set `REPOPILOT_DEPLOYMENT_MODE=hosted-demo` for the portfolio deployment; a missing mode on Vercel or an invalid mode fails closed. Use Node.js 24 and set only these server-side settings for the demo:
+
+| Setting | Hosted value |
+| --- | --- |
+| `DEMO_REPOSITORY_ID` | Internal `repositories.id` of the pre-seeded supported Unity snapshot on Neon (not the GitHub repository ID). |
+| `DEMO_COMMIT_SHA` | Full lowercase 40-character commit SHA of that row. Use `af25b8038dce352c07e00bdc6f511ffbc0588619` to show the recorded example. |
+| `DATABASE_URL` | Neon pooled URL for `repopilot_app`, with `sslmode=verify-full`; keep Neon’s `channel_binding` setting if supplied. Use a **SELECT-only** hosted grant on `repositories` and `code_chunks`, not the local import grants. |
+| `DATABASE_POOL_MAX` | Optional per-instance pool limit (1–10, default 2). |
+
+Use a separate Neon PostgreSQL 16 database with `vector` installed in `public` and a pre-seeded snapshot. Before exposing it, verify the repository URL and commit, the expected 386 chunks and embeddings for the original snapshot, SELECT-only runtime grants, and a cold-start search. Provisioning and seeding are separate release steps; if you later use the existing migration runner, it reapplies local runtime grants, so recheck and remove app writes on the hosted target before exposing it again. Do not put OpenAI, GitHub, session, bootstrap, migration, or MCP secrets in the demo deployment. MCP remains local.
+
+Hosted visitors need no password. The public endpoint accepts only a JSON `query` (up to 160 characters in a 2 KiB body), runs Stage D keyword search in a read-only transaction with a 3-second PostgreSQL statement timeout, and returns up to five exact excerpts with pinned GitHub links. Hosted repository, import, Chat, and session APIs return `404`. The labeled recorded Chat example is fixed content, not generated from a visitor query. Public search can still consume Vercel/Neon free-tier quotas; monitor usage and apply a deployment-level traffic limit if needed.
+
+### Local Chat
+
 Send `POST /api/chat` with a JSON body containing `repositoryId` (the internal PostgreSQL ID as a string, not the GitHub ID), `commitSha` (the full 40-character lowercase SHA), and `question` (1–2,000 characters). The API sends the top five hybrid hits with numbered source lines to the OpenAI Responses API. The model cites only retrieved chunk IDs and inclusive line ranges. The server verifies each range and returns the repository path, commit SHA, and exact excerpt from the stored source. Runtime claims still require implementation code. For supported `.unity` and `.prefab` fields (NavMesh reference file ID, tag, collider trigger), the server can report a literal value from the exact cited line without inferring runtime behavior.
 
 A valid request without enough verified evidence returns `insufficient_context`. Missing or invalid sessions return HTTP 401, invalid input returns 400, a generation failure returns 502, and a retrieval failure returns 503. Automated tests mock OpenAI and do not need real API credentials.

@@ -2,10 +2,10 @@ import "server-only";
 
 import { Octokit } from "@octokit/rest";
 import { z } from "zod";
+import { allowedRepositoryUrl, supportedRepository as target } from "../supported-repository";
 
-const target = { owner: "Reetaa99", repo: "3D-Beginner-Game-Roll-a-Ball" };
 const fullName = `${target.owner}/${target.repo}`;
-export const allowedRepositoryUrl = `https://github.com/${fullName}`;
+export { allowedRepositoryUrl };
 export const githubRepositoryUrlSchema = z.literal(allowedRepositoryUrl);
 
 const gitSha = z.string().regex(/^[a-f0-9]{40}$/i);

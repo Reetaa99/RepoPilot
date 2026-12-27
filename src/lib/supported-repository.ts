@@ -1,0 +1,2 @@
+export const supportedRepository = { owner: "Reetaa99", repo: "3D-Beginner-Game-Roll-a-Ball" } as const;
+export const allowedRepositoryUrl = `https://github.com/${supportedRepository.owner}/${supportedRepository.repo}`;

@@ -9,6 +9,7 @@ import { limitRequest } from "../../../lib/http/rate-limit";
 import { chunkSourceFile, type SourceChunk } from "../../../lib/indexing/chunking";
 import { MAX_FILE_BYTES, shouldIndexFile } from "../../../lib/indexing/filters";
 import type { ImportEvent, Snapshot } from "../../../lib/workspace/types";
+import { localOnly } from "../../../lib/deployment";
 
 async function snapshots(id?: string) {
   const { rows } = await getPool().query<Snapshot>(`
@@ -25,6 +26,8 @@ function databaseUnavailable() {
   return Response.json({ error: "Snapshot storage is unavailable. Check that PostgreSQL is running and migrations have been applied." }, { status: 503, headers });
 }
 export async function GET(request: Request) {
+  const disabled = localOnly();
+  if (disabled) return disabled;
   const denied = requireSession(request);
   if (denied) return denied;
   try {
@@ -45,6 +48,8 @@ const importErrors = {
 } as const;
 
 export async function POST(request: Request) {
+  const disabled = localOnly();
+  if (disabled) return disabled;
   const denied = requireSession(request);
   if (denied) return denied;
   const json = await readJson(request, 1024);
