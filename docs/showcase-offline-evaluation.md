@@ -1,4 +1,23 @@
-# Portfolio Showcase — offline retrieval baseline
+# Portfolio evaluation: retrieval and evidence coverage
+
+[Project overview](../README.md) · [Historical Unity evaluation](stage-h-evaluation.md)
+
+## Express: one search replay
+
+The question asked how a numeric trust proxy setting determines trusted hops and how `req.ip` uses it. The initial retrieval covered one of three labeled ranges. The model then requested `search_code` with `numeric trust proxy configuration` on Express `cf6722bf`.
+
+The offline comparison held that query and the preceding context fixed. It compared the recorded delivery with a replay that did not filter fully delivered chunks. Counts are cumulative through that search, **not** a comparison of the initial five results with a later, larger context.
+
+| Same search, same prior context | Delivered line occurrences | Repeated lines | Repeated share | Evidence ranges covered |
+| --- | ---: | ---: | ---: | ---: |
+| Offline control without filtering | 800 | 280 | 35% | 1/3 |
+| Recorded delivery with filtering and backfill | 800 | 50 | 6.25% | 3/3 |
+
+Repeated share is repeated line occurrences divided by all delivered line occurrences. Coverage requires the correct file and commit and the full labeled line range. The [Express rubric](../scripts/evaluation/express-cases.mjs) checks configuration storage, hop comparison and use by `req.ip`. The [filter](../src/lib/retrieval/hybrid-search.ts) skips fully covered candidates before taking the top five. Partially overlapping chunks can still repeat lines.
+
+**Outcome:** the Phase 2 server rejected the draft's claim formatting and returned `insufficient_context`. This was before `90314fc`, which allows paired inline backticks and permitted comparison/arrow operators in claim prose. Manual review separately found an unsupported claim about traversal direction: the hop-index comparison does not establish where traversal begins. The validator fix does not resolve that semantic issue. The original results and verdict are unchanged; this is one retrieval comparison, not a second model run, an accuracy gain or a cost measurement.
+
+## Keyword baselines
 
 Run from the repository root with Node 24 and the existing local snapshots. These commands disable the OpenAI key, use read-only PostgreSQL sessions, and do not import or rewrite embeddings.
 
