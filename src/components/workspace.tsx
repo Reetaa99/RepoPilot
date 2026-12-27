@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { citationHref, type ChatAnswer, type ImportEvent, type Snapshot } from "../lib/workspace/types";
-import { findLocalShowcase, localShowcase } from "../lib/supported-repository";
+import { expressShowcase, findLocalShowcase, localShowcase } from "../lib/supported-repository";
 
 type Turn = { question: string; result?: ChatAnswer; error?: string };
 const stageLabels = { discovering: "Resolving GitHub commit", reading: "Reading and chunking files", embedding: "Embedding and storing chunks" };
@@ -74,7 +74,7 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [asking, setAsking] = useState(false);
   const snapshot = snapshots.find(({ id }) => id === selected);
-  const snapshotTarget = [localShowcase].find(({ commitSha }) => commitSha === snapshot?.commitSha);
+  const snapshotTarget = [localShowcase, expressShowcase].find(({ commitSha }) => commitSha === snapshot?.commitSha);
   const importTarget = findLocalShowcase(url.trim());
 
   const loadSnapshots = useCallback(async (signal?: AbortSignal) => {
@@ -171,6 +171,7 @@ export function Workspace({ repositoryUrl }: { repositoryUrl: string }) {
           <label htmlFor="repository-url">GitHub repository URL</label>
           <input id="repository-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/owner/repo" required disabled={importing || asking} />
           <button type="button" className="link-button" onClick={() => setUrl(repositoryUrl)} disabled={importing || asking}>Use the pinned Axios repository</button>
+          <button type="button" className="link-button" onClick={() => setUrl(expressShowcase.url)} disabled={importing || asking}>Use the pinned Express repository</button>
           <p className="muted">Only <code>lib/</code> and <code>index.js</code>{importTarget && <> at <code>{importTarget.commitSha.slice(0, 7)}</code></>} are indexed.</p>
           <button className="primary import-button" disabled={!importTarget || importing || asking || listState !== "loaded" || snapshots.some((item) => item.commitSha === importTarget?.commitSha)}>{importing ? "Importing…" : "Import and index"}</button>
         </form>

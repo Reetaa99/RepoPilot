@@ -2,10 +2,10 @@ import "server-only";
 
 import { Octokit } from "@octokit/rest";
 import { z } from "zod";
-import { findLocalShowcase, localShowcase } from "../supported-repository";
+import { expressShowcase, findLocalShowcase, localShowcase } from "../supported-repository";
 
 export const allowedRepositoryUrl = localShowcase.url;
-export const githubRepositoryUrlSchema = z.literal(allowedRepositoryUrl);
+export const githubRepositoryUrlSchema = z.enum([allowedRepositoryUrl, expressShowcase.url]);
 
 const gitSha = z.string().regex(/^[a-f0-9]{40}$/i);
 const repositorySchema = z.object({

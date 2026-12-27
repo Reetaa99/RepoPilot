@@ -82,6 +82,17 @@ test("reuses the completed snapshot on repeat POST without discovering or re-emb
   expect(storeCodeChunks).toHaveBeenCalledTimes(1);
 });
 
+test("looks up the pinned Express snapshot independently of Axios", async () => {
+  const { expressShowcase } = await import("../../src/lib/supported-repository");
+  const saved = { id: "2", fullName: "expressjs/express", commitSha: expressShowcase.commitSha, chunks: 42 };
+  query.mockReset().mockResolvedValue({ rows: [saved] });
+  const response = await POST(request(expressShowcase.url));
+  expect(query.mock.calls[0][1]).toEqual([expressShowcase.url, expressShowcase.commitSha, null]);
+  expect(JSON.parse(await response.text())).toEqual({ type: "complete", snapshot: saved, inserted: 0, reused: 42, failed: 0 });
+  expect(importRepositoryWithFiles).not.toHaveBeenCalled();
+  expect(storeCodeChunks).not.toHaveBeenCalled();
+});
+
 test.each([0, 1, 3])("does not replay an unexpected existing snapshot with %i chunks", async (chunks) => {
   query.mockReset().mockResolvedValue({ rows: [{ ...snapshot, chunks }] });
   expect(await (await POST(request(allowedRepositoryUrl))).text()).toContain(`${chunks} of 2 expected chunks`);

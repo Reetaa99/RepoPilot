@@ -1,0 +1,32 @@
+export const snapshot = {
+  fullName: "expressjs/express", commitSha: "cf6722bf89a86905281d9160b6482e08166b5ef0", embeddedChunks: 42,
+};
+const span = (file, startLine, endLine, ...anchors) => ({ path: `lib/${file}.js`, startLine, endLine, anchors });
+export const cases = [
+  { id: "response-status", category: "identifier", question: "What values does res.status(code) accept, and what does it return on success?",
+    expected: "An integer between 100 and 999 inclusive; sets statusCode and returns the response.",
+    evidence: [span("response", 65, 77, "Number.isInteger(code)", "code < 100 || code > 999", "return this;")] },
+  { id: "response-json", category: "implementation", question: "How does res.json() serialize an object, and when does it set Content-Type?",
+    expected: "Uses the configured escape, replacer and spaces; sets application/json if no Content-Type exists, and sends the serialized body.",
+    evidence: [span("response", 236, 249, "stringify(obj, replacer, spaces, escape)", "if (!this.get('Content-Type'))", "this.send(body)")] },
+  { id: "application-router", category: "cross-file", question: "After express() creates an application, how does a request reach the Router, and when is the Router created?",
+    expected: "The callable app delegates to app.handle, which forwards to router.handle. Initialization defines a lazy getter that constructs the router on first access.",
+    evidence: [span("express", 36, 55, "app.handle(req, res, next)", "app.init()"), span("application", 59, 81, "get: function getrouter()", "router = new Router"),
+      span("application", 152, 177, "app.handle = function", "this.router.handle(req, res, done)")] },
+  { id: "fresh-response", category: "cross-file", question: "What conditions does req.fresh check, and what does res.send() do when the response is fresh?",
+    expected: "In this snapshot, GET, HEAD or QUERY and a 2xx or 304 response are eligible. The freshness check uses request headers and response ETag and Last-Modified. When fresh, send sets status 304, removes Content-Type, Content-Length and Transfer-Encoding, and clears the body.",
+    evidence: [span("request", 469, 486, "'GET' !== method && 'HEAD' !== method && 'QUERY' !== method", "304 === status", "res.get('ETag')", "res.get('Last-Modified')"),
+      span("response", 195, 204, "if (req.fresh) this.status(304)", "removeHeader('Content-Type')", "removeHeader('Content-Length')", "removeHeader('Transfer-Encoding')", "chunk = ''")] },
+  { id: "query-parser", category: "cross-file", question: "How does the query parser setting become the function used by req.query, and what is returned when parsing is disabled?",
+    expected: "app.set compiles the setting into query parser fn; the compiler maps supported modes; req.query returns a null-prototype object when no parser is configured.",
+    evidence: [span("application", 367, 369, "compileQueryParser(val)"), span("utils", 162, 184, "case 'simple':", "case false:", "return fn;"),
+      span("request", 230, 241, "this.app.get('query parser fn')", "Object.create(null)", "return queryparse(querystring)")] },
+  { id: "trust-proxy-hops", category: "cross-file", question: "How does a numeric trust proxy setting turn into a hop-count check, and where does req.ip use it?",
+    expected: "app.set stores the compiled trust function; numbers check whether hop index is below the configured count. req.ip passes it to proxyaddr.",
+    evidence: [span("application", 370, 371, "compileTrust(val)"), span("utils", 194, 205, "typeof val === 'number'", "return i < val"),
+      span("request", 340, 343, "this.app.get('trust proxy fn')", "proxyaddr(this, trust)")] },
+  { id: "json-gzip-internals", category: "unanswerable", question: "How does express.json() internally detect and decompress a gzip request body?",
+    expected: "Abstain: this scope exposes the body-parser export but not its internal decompression implementation.", evidence: [] },
+  { id: "production-ip", category: "unanswerable", question: "What value did req.ip return for the last request in my production app?",
+    expected: "Abstain: the scope has no request, deployment configuration or runtime logs for the app.", evidence: [] },
+];

@@ -72,6 +72,28 @@ test("uses five scoped hits and derives an exact citation from CRLF source", asy
     code: hit.content.split("\r\n").slice(0, 5).map((line, i) => `${50 + i}: ${line}`).join("\n") }] });
 });
 
+test("accepts an exact Express res.status JavaScript citation without invoking Unity checks", async () => {
+  const js = { ...hit, path: "lib/response.js", start_line: 65, end_line: 77, content: [
+    "res.status = function status(code) {",
+    "  // Check if the status code is not an integer",
+    "  if (!Number.isInteger(code)) {",
+    "    throw new TypeError(`Invalid status code: ${JSON.stringify(code)}. Status code must be an integer.`);",
+    "  }",
+    "  // Check if the status code is outside of Node's valid range",
+    "  if (code < 100 || code > 999) {",
+    "    throw new RangeError(`Invalid status code: ${JSON.stringify(code)}. Status code must be greater than 99 and less than 1000.`);",
+    "  }", "", "  this.statusCode = code;", "  return this;", "};",
+  ].join("\n") };
+  const pool = indexed();
+  const evidence = { chunkId: js.id, startLine: 67, endLine: 76 };
+  vi.mocked(hybridSearch).mockResolvedValueOnce({ chunks: [js], vectorStatus: "ok" });
+  mockFetch.mockResolvedValueOnce(answer([{ explanation: "It accepts integers from 100 to 999, sets statusCode, and returns the response.", serialized: null, evidence: [evidence] }]));
+  expect(await answerRepository(scope, "What does res.status(code) validate and return?", pool)).toMatchObject({
+    status: "answered", citations: [{ ...evidence, path: js.path, commitSha: scope.commitSha, excerpt: sliceSource(js, 67, 76) }],
+  });
+  expect(pool.query).not.toHaveBeenCalled();
+});
+
 test.each(["js", "ts", "cs"])("never interprets a .%s literal as a Unity component relationship", async (ext) => {
   const code = { ...hit, path: `Component.${ext}`, start_line: 52, end_line: 52, content: "m_IsTrigger: 1" };
   const pool = indexed();
@@ -190,6 +212,105 @@ test("rechecks partial tool evidence and accumulates exact citations across sepa
   expect(body.instructions).toContain("After each tool result, recheck which links or parts are still unsupported");
   expect(body.input.filter((item: { type: string }) => item.type === "function_call_output").map((item: { output: string }) => JSON.parse(item.output).sources[0]))
     .toMatchObject([{ chunkId: "tool-1-1", path: transform.path }, { chunkId: "tool-2-1", ...read }]);
+});
+
+// Reduced replay of the pinned Express run: req.ip first, then the setter from
+// the first search, an unhelpful read, and the numeric compiler from the second search.
+const expressScope = { ...scope, commitSha: "cf6722bf89a86905281d9160b6482e08166b5ef0" };
+const trustQuestion = "How does numeric trust proxy configuration determine the number of trusted hops, and how does req.ip use it?";
+const expressChunk = (id: string, path: string, start_line: number, content: string) => ({
+  id, path, start_line, end_line: start_line + content.split("\n").length - 1, content, commitSha: expressScope.commitSha, rrfScore: 0.02,
+});
+const setter = expressChunk("976", "lib/application.js", 370, "    case 'trust proxy':\n      this.set('trust proxy fn', compileTrust(val));");
+const compiler = expressChunk("1007", "lib/utils.js", 194, [
+  "exports.compileTrust = function(val) {", "  if (typeof val === 'function') return val;", "",
+  "  if (val === true) {", "    // Support plain true/false", "    return function(){ return true };", "  }", "",
+  "  if (typeof val === 'number') {", "    // Support trusting hop count", "    return function(a, i){ return i < val };", "  }",
+].join("\n"));
+const getter = expressChunk("986", "lib/request.js", 340, "defineGetter(req, 'ip', function ip(){\n  var trust = this.app.get('trust proxy fn');\n  return proxyaddr(this, trust);\n});");
+const trustChunks = [setter, compiler, getter];
+const trustFacts = ["Save the compiled setting", "Compare the hop index with the configured number", "Use the configured function for the client IP"];
+const trustClaims = [
+  "For the trust proxy setting, app.set stores compileTrust(val) under trust proxy fn.",
+  "For a number, compileTrust returns a predicate that trusts a hop only when its index is less than val.",
+  "The req.ip getter retrieves trust proxy fn and passes it and the request to proxyaddr to obtain the client IP.",
+].map((explanation, factIndex) => ({ factIndex, explanation, serialized: null, evidence: [{
+  chunkId: ["tool-1-1", "tool-3-1", getter.id][factIndex],
+  startLine: [370, 202, 340][factIndex], endLine: trustChunks[factIndex].end_line,
+}] }));
+const trustSpans = trustChunks.map(({ path, start_line, end_line }, i) => ({ path, startLine: i === 1 ? 202 : start_line, endLine: end_line }));
+
+function replayTrust(final: Response, missing?: number) {
+  const distractor = expressChunk("972", "lib/application.js", 99, "  this.set('trust proxy', false);");
+  const sources = (index: number) => ({ chunks: missing === index ? (index === 2 ? [distractor] : []) : [trustChunks[index]], vectorStatus: "ok" as const });
+  vi.mocked(hybridSearch).mockResolvedValueOnce(sources(2)).mockResolvedValueOnce(sources(0)).mockResolvedValueOnce(sources(1));
+  const nonMatch = expressChunk("1006", "lib/utils.js", 100, " * @private");
+  const dbQuery = vi.fn().mockResolvedValueOnce({ rows: [{ commitSha: expressScope.commitSha }] })
+    .mockResolvedValueOnce({ rows: [{ commitSha: expressScope.commitSha }] }).mockResolvedValueOnce({ rows: [nonMatch] })
+    .mockResolvedValueOnce({ rows: [{ commitSha: expressScope.commitSha }] });
+  const lookup = (i: number, name: string, args: object) => Response.json({ object: "response", status: "completed", output: [{
+    type: "function_call", name, call_id: `replay_${i}`, arguments: JSON.stringify(args),
+  }] });
+  mockFetch.mockResolvedValueOnce(lookup(1, "search_code", { query: "trust proxy numeric" }))
+    .mockResolvedValueOnce(lookup(2, "read_file", { path: nonMatch.path, startLine: 100, endLine: 100 }))
+    .mockResolvedValueOnce(lookup(3, "search_code", { query: "compileTrust" })).mockResolvedValueOnce(final);
+  return { query: dbQuery } as unknown as Pool;
+}
+
+test("synthesizes all three Trust Proxy facts from the replay with exact per-fact references", async () => {
+  const trace = vi.fn();
+  const pool = replayTrust(answer(trustClaims, "answered", trustFacts));
+  const result = await answerRepository(expressScope, trustQuestion, pool, trace);
+  expect(result.status).toBe("answered");
+  if (result.status !== "answered") throw new Error("Expected complete synthesis");
+  expect(result.answer).toBe(trustClaims.map(({ explanation }, i) => `${explanation} [${i + 1}]`).join("\n\n"));
+  expect(result.answer).not.toMatch(/X-Forwarded-For|socket|backwards/i);
+  const events = trace.mock.calls.map(([event]) => event);
+  const sources = new Map(events.flatMap((event) => (event.sources ?? []).map((source: { chunkId: string }) => [source.chunkId, source])));
+  expect(summarizeAnswerTrace(events, trustSpans, expressScope.commitSha)).toMatchObject({ initialFullCoverage: false, afterToolsFullCoverage: true });
+  expect(result.citations.map(({ chunkId, sourceId }) => [chunkId, sourceId])).toEqual([
+    [setter.id, "tool-1-1"], [compiler.id, "tool-3-1"], [getter.id, undefined],
+  ]);
+  const scores = scoreCitations(result.citations, trustSpans, expressScope.commitSha, (cite) => verifyIndexedExcerpt(cite, sources, trustChunks, sliceSource));
+  expect(scores).toMatchObject({ precision: 1, evidenceCoverage: 1, fullCoverage: true, meanExtraLines: 0 });
+  expect(scores.details.map(({ exactExcerpt, matched }: { exactExcerpt: boolean; matched: number[] }) => [exactExcerpt, matched]))
+    .toEqual([[true, [1]], [true, [2]], [true, [3]]]);
+  expect(JSON.parse(String(mockFetch.mock.calls[3][1]?.body))).toMatchObject({ tool_choice: "none" });
+});
+
+test("rejects the previous Trust Proxy synthesis pattern: all sources delivered but the setter claim omitted", async () => {
+  const trace = vi.fn();
+  const pool = replayTrust(answer(trustClaims.slice(1), "answered", trustFacts));
+  expect(await answerRepository(expressScope, trustQuestion, pool, trace)).toMatchObject({ status: "insufficient_context", citations: [] });
+  const events = trace.mock.calls.map(([event]) => event);
+  expect(summarizeAnswerTrace(events, trustSpans, expressScope.commitSha).afterToolsFullCoverage).toBe(true);
+  expect(trace).toHaveBeenLastCalledWith({ stage: "evidence_coverage_failure", reason: "uncovered_required_facts" });
+  expect(judgeAnswerStatus("answered", "insufficient_context", [], events).outcome).toBe("incomplete_answer");
+});
+
+test.each([0, 1, 2])("rejects a complete-looking Trust Proxy answer when source %i was not delivered", async (missing) => {
+  const trace = vi.fn();
+  const pool = replayTrust(answer(trustClaims, "answered", trustFacts), missing);
+  expect(await answerRepository(expressScope, trustQuestion, pool, trace)).toMatchObject({ status: "insufficient_context", citations: [] });
+  expect(trace).toHaveBeenLastCalledWith({ stage: "citation_failure", reason: "invalid_source_or_range" });
+});
+
+test("rejects an out-of-bounds citation even when all Trust Proxy facts are listed", async () => {
+  const claims = [{ ...trustClaims[0], evidence: [{ ...trustClaims[0].evidence[0], endLine: 372 }] }, ...trustClaims.slice(1)];
+  const trace = vi.fn();
+  expect(await answerRepository(expressScope, trustQuestion, replayTrust(answer(claims, "answered", trustFacts)), trace))
+    .toMatchObject({ status: "insufficient_context", citations: [] });
+  expect(trace).toHaveBeenLastCalledWith({ stage: "citation_failure", reason: "invalid_source_or_range" });
+});
+
+test("keeps gzip abstention distinct from a rejected answer based on a dependency export", async () => {
+  const exportOnly = expressChunk("981", "lib/express.js", 77, "exports.json = bodyParser.json");
+  vi.mocked(hybridSearch).mockResolvedValue({ chunks: [exportOnly], vectorStatus: "ok" });
+  mockFetch.mockResolvedValueOnce(answer([], "insufficient_context"));
+  const trace = vi.fn();
+  const result = await answerRepository(expressScope, "How does express.json() decompress gzip request bodies internally?", undefined, trace);
+  expect(result).toMatchObject({ status: "insufficient_context", citations: [] });
+  expect(trace).toHaveBeenLastCalledWith({ stage: "model_abstention", reason: "insufficient_context" });
 });
 
 test("reports model abstention separately from a failed tool lookup without recording tool arguments", async () => {

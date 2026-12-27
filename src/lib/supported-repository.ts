@@ -12,6 +12,11 @@ export const localShowcase = {
   bytes: 362_401,
 } as const;
 
+export const expressShowcase = {
+  owner: "expressjs", repo: "express", url: "https://github.com/expressjs/express",
+  commitSha: "cf6722bf89a86905281d9160b6482e08166b5ef0", files: 7, chunks: 42, bytes: 70_470,
+} as const;
+
 export function findLocalShowcase(url: unknown) {
-  return url === localShowcase.url ? localShowcase : undefined;
+  return [localShowcase, expressShowcase].find((target) => target.url === url);
 }

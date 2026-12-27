@@ -10,10 +10,10 @@ import { chunkSourceFile, type SourceChunk } from "../../../lib/indexing/chunkin
 import { MAX_FILE_BYTES, shouldIndexFile } from "../../../lib/indexing/filters";
 import type { ImportEvent, Snapshot } from "../../../lib/workspace/types";
 import { localOnly } from "../../../lib/deployment";
-import { findLocalShowcase, localShowcase } from "../../../lib/supported-repository";
+import { expressShowcase, findLocalShowcase, localShowcase } from "../../../lib/supported-repository";
 
 async function snapshots(target?: NonNullable<ReturnType<typeof findLocalShowcase>>, id?: string) {
-  const targets = target ? [target] : [localShowcase];
+  const targets = target ? [target] : [localShowcase, expressShowcase];
   const pair = targets.length === 1 ? "r.url = $1 AND r.commit_sha = $2" :
     "(r.url, r.commit_sha) IN (SELECT * FROM unnest($1::text[], $2::text[]))";
   const { rows } = await getPool().query<Snapshot>(`
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
 
 let importing = false;
 const bodySchema = z.strictObject({ url: z.string().trim().pipe(githubRepositoryUrlSchema) });
-const unsupportedRepository = "Only the pinned Axios showcase can be imported.";
+const unsupportedRepository = "Only the pinned Axios and Express showcases can be imported.";
 const unexpectedScope = "The source no longer matches the evaluated scope. No embeddings were requested.";
 const importErrors = {
   invalid_url: unsupportedRepository,
