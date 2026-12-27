@@ -1,27 +1,55 @@
 import { DemoSearch } from "./demo-search";
+import { Brand, Commit, Icon } from "./ui";
 import { pinnedSourceLink, recordedExample } from "../lib/demo-content";
 import { allowedRepositoryUrl, supportedRepository } from "../lib/supported-repository";
 
 export function DemoWorkspace({ commitSha }: { commitSha: string | null }) {
-  return <main className="shell">
-    <header className="hero">
-      <p className="eyebrow">READ-ONLY PORTFOLIO DEMO</p>
-      <h1>RepoPilot</h1>
-      <p>Explore source from a pinned Unity repository snapshot. Search runs on indexed code, not live AI.</p>
-      {commitSha && <p><a className="link-button" href={`${allowedRepositoryUrl}/tree/${commitSha}`}>
-        {supportedRepository.owner}/{supportedRepository.repo} · <code>{commitSha.slice(0, 12)}</code>
-      </a></p>}
-    </header>
-    {commitSha ? <div className="workspace">
-      {commitSha === recordedExample.commitSha && <aside className="panel sidebar">
-        <h2>{recordedExample.label}</h2>
-        <p className="question">{recordedExample.question}</p>
-        <p>{recordedExample.answer}</p>
-        <p className="citations"><a href={pinnedSourceLink(commitSha, recordedExample.path, recordedExample.startLine, recordedExample.endLine)}>
-          PlayerController.cs:50–58
-        </a></p>
-      </aside>}
-      <DemoSearch />
-    </div> : <p role="status" className="notice">Demo search is unavailable.</p>}
-  </main>;
+  return (
+    <main className="demo">
+      <header className="bar">
+        <Brand />
+        <span className="badge push">
+          <Icon name="lock" />
+          Read-only demo
+        </span>
+      </header>
+      {commitSha ? (
+        <div className="demo-wrap">
+          <a className="project" href={`${allowedRepositoryUrl}/tree/${commitSha}`}>
+            <Icon name="repo" />
+            {supportedRepository.owner}/{supportedRepository.repo}
+            <Commit sha={commitSha} />
+          </a>
+          <div className="demo-grid">
+            {commitSha === recordedExample.commitSha && (
+              <aside className="recording card">
+                <h2>
+                  <Icon name="chat" />
+                  {recordedExample.label}
+                </h2>
+                <h1>{recordedExample.question}</h1>
+                <p>{recordedExample.answer}</p>
+                <a
+                  className="external"
+                  href={pinnedSourceLink(
+                    commitSha,
+                    recordedExample.path,
+                    recordedExample.startLine,
+                    recordedExample.endLine,
+                  )}
+                >
+                  PlayerController.cs:50–58 <Icon name="external" />
+                </a>
+              </aside>
+            )}
+            <DemoSearch />
+          </div>
+        </div>
+      ) : (
+        <p role="status" className="notice">
+          Demo search is unavailable.
+        </p>
+      )}
+    </main>
+  );
 }
