@@ -2,10 +2,70 @@ const mean = (values) => values.length ? values.reduce((a, b) => a + b, 0) / val
 
 /** @typedef {{path: string, startLine: number, endLine: number}} Span */
 /** @typedef {Span & {commitSha: string, excerpt: string}} Citation */
+/** @typedef {Citation & {chunkId: string, sourceId?: string}} TracedCitation */
 
 function covers(span, target, sha) {
   return span.commitSha === sha && span.path === target.path &&
     span.startLine <= target.startLine && span.endLine >= target.endLine;
+}
+
+export function fullEvidenceCoverage(sources, evidence, sha) {
+  if (!evidence.length) return null;
+  return evidence.every((target) => {
+    let next = target.startLine;
+    for (const span of sources.filter((source) => source.path === target.path && source.commitSha === sha)
+      .sort((a, b) => a.startLine - b.startLine)) {
+      if (span.startLine > next) break;
+      next = Math.max(next, span.endLine + 1);
+      if (next > target.endLine) return true;
+    }
+    return false;
+  });
+}
+
+/** @param {TracedCitation} citation */
+export function verifyIndexedExcerpt(citation, sources, indexed, sliceSource) {
+  const source = sources.get(citation.sourceId ?? citation.chunkId);
+  if (!source || source.indexedChunkId !== citation.chunkId || !covers(source, citation, citation.commitSha)) return null;
+  const delivered = { ...source, start_line: source.startLine, end_line: source.endLine };
+  const excerpt = sliceSource(delivered, citation.startLine, citation.endLine);
+  if (excerpt === null || excerpt !== citation.excerpt) return null;
+  // Verify the complete delivered slice against its original row, not an overlapping row.
+  const original = indexed.find((chunk) => chunk.id === source.indexedChunkId &&
+    chunk.path === source.path && chunk.commitSha === source.commitSha);
+  return original && sliceSource(original, source.startLine, source.endLine) ===
+    sliceSource(delivered, source.startLine, source.endLine) ? excerpt : null;
+}
+
+export function judgeAnswerStatus(expectedStatus, status, citations, events) {
+  const has = (stage) => events.some((event) => event.stage === stage);
+  if (has("budget_truncation")) return { outcome: "budget_truncation", statusMatches: false };
+  if (has("citation_failure")) return { outcome: "citation_failure", statusMatches: false };
+  if (has("evidence_coverage_failure")) return { outcome: "incomplete_answer", statusMatches: false };
+  if (status === "insufficient_context" && !citations.length && has("model_abstention")) {
+    return expectedStatus === "insufficient_context"
+      ? { outcome: "correct_abstention", statusMatches: true }
+      : { outcome: "incorrect_abstention", statusMatches: false };
+  }
+  if (status === "answered") return expectedStatus === "answered"
+    ? { outcome: "answered", statusMatches: true } // Semantic correctness is reviewed separately.
+    : { outcome: "incorrect_answer", statusMatches: false };
+  return { outcome: "unverified", statusMatches: false };
+}
+
+export function summarizeAnswerTrace(events, evidence, sha) {
+  const initial = events.filter((e) => e.stage === "initial").flatMap((e) => e.sources);
+  const tools = events.filter((e) => e.stage === "tool").flatMap((e) => e.sources);
+  const initialFullCoverage = fullEvidenceCoverage(initial, evidence, sha);
+  const afterToolsFullCoverage = fullEvidenceCoverage([...initial, ...tools], evidence, sha);
+  const failures = events.filter((e) => "reason" in e);
+  if (initialFullCoverage === false && !failures.some((e) => e.stage === "retrieval_failure")) {
+    failures.unshift({ stage: "retrieval_failure", reason: "initial_evidence_gap" });
+  }
+  if (initialFullCoverage === false && afterToolsFullCoverage === false && events.some((e) => e.stage === "tool")) {
+    failures.push({ stage: "tool_failure", reason: "evidence_gap_after_tools" });
+  }
+  return { initialFullCoverage, afterToolsFullCoverage, failures };
 }
 
 /**
@@ -24,6 +84,8 @@ export function scoreRetrieval(chunks, evidence, sha) {
   return {
     top,
     recallAt5: evidence.length ? covered.size / evidence.length : null,
+    fullCoverageAt5: fullEvidenceCoverage(top, evidence, sha),
+    multiEvidence: evidence.length > 1,
     reciprocalRankAt5: evidence.length ? (first ? 1 / first : 0) : null,
     precisionAt5: evidence.length ? top.filter((hit) => hit.relevant).length / 5 : null,
     top1Relevant: evidence.length ? first === 1 : null,
@@ -38,14 +100,17 @@ export function summarizeRetrieval(results) {
     mrrAt5: mean(judged.map((r) => r.reciprocalRankAt5)),
     precisionAt5: mean(judged.map((r) => r.precisionAt5)),
     top1Accuracy: mean(judged.map((r) => Number(r.top1Relevant))),
+    multiEvidenceCases: judged.filter((r) => r.multiEvidence).length,
+    multiEvidenceFullCoverageAt5: mean(judged.filter((r) => r.multiEvidence).map((r) => Number(r.fullCoverageAt5))),
   };
 }
 
 /**
- * @param {Citation[]} citations
+ * @template {Citation} T
+ * @param {T[]} citations
  * @param {Span[]} evidence
  * @param {string} sha
- * @param {(citation: Citation) => string | null} indexedExcerpt
+ * @param {(citation: T) => string | null} indexedExcerpt
  */
 export function scoreCitations(citations, evidence, sha, indexedExcerpt) {
   const details = citations.map((citation) => {
@@ -55,13 +120,22 @@ export function scoreCitations(citations, evidence, sha, indexedExcerpt) {
     const exactExcerpt = typeof stored === "string" && stored === citation.excerpt;
     const matched = evidence.map((span, i) => covers(citation, span, sha) && exactExcerpt ? i + 1 : null)
       .filter((i) => i !== null);
+    let extraLines = null;
+    if (matched.length) {
+      extraLines = 0;
+      for (let line = citation.startLine; line <= citation.endLine; line++) {
+        if (!evidence.some((span) => span.path === citation.path && span.startLine <= line && span.endLine >= line)) extraLines++;
+      }
+    }
     return { path: citation.path, startLine: citation.startLine, endLine: citation.endLine,
-      commitSha: citation.commitSha, pathMatch, commitMatch, exactExcerpt, matched };
+      commitSha: citation.commitSha, pathMatch, commitMatch, exactExcerpt, matched, extraLines };
   });
   return {
     details,
     precision: mean(details.map((c) => Number(c.matched.length > 0))),
     evidenceCoverage: evidence.length ? new Set(details.flatMap((c) => c.matched)).size / evidence.length : null,
+    fullCoverage: fullEvidenceCoverage(details.filter((d) => d.exactExcerpt), evidence, sha),
+    meanExtraLines: mean(details.flatMap((d) => d.extraLines === null ? [] : [d.extraLines])),
   };
 }
 

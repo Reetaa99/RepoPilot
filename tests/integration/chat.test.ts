@@ -82,7 +82,7 @@ const request = (body: unknown) => new Request("http://localhost/api/chat", {
 test("queries PostgreSQL through Stage D and returns only commit-pinned verified citations", async () => {
   mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
     object: "response", status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
-      status: "answered", claims: [{ explanation: "The trigger deactivates objects tagged PickUp.", serialized: null, evidence: [{ chunkId, startLine: 52, endLine: 54 }] }],
+      status: "answered", requiredFacts: ["Pickup behavior"], claims: [{ factIndex: 0, explanation: "The trigger deactivates objects tagged PickUp.", serialized: null, evidence: [{ chunkId, startLine: 52, endLine: 54 }] }],
     }) }] }],
   }));
   const response = await POST(request({ repositoryId, commitSha, question }));
@@ -99,7 +99,7 @@ test("queries PostgreSQL through Stage D and returns only commit-pinned verified
 test("abstains on cloud save when the model cites only package metadata", async () => {
   mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
     object: "response", status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
-      status: "answered", claims: [{ explanation: "The dependency implements cloud save synchronization.", serialized: null,
+      status: "answered", requiredFacts: ["Cloud save implementation"], claims: [{ factIndex: 0, explanation: "The dependency implements cloud save synchronization.", serialized: null,
         evidence: [{ chunkId: manifestId, startLine: 52, endLine: 52 }] }],
     }) }] }],
   }));
@@ -118,13 +118,13 @@ test("does not send another commit's source to the model", async () => {
   expect(mockFetch).toHaveBeenCalledTimes(1);
 });
 
-test("executes a scoped Responses read_file call and verifies the returned citation", async () => {
+test("rejects a scoped Responses read_file call for lines already supplied and keeps the initial citation", async () => {
   mockFetch.mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
     object: "response", status: "completed", output: [{ type: "function_call", call_id: "call_read",
       name: "read_file", arguments: JSON.stringify({ path, startLine: 52, endLine: 54 }) }],
   })).mockResolvedValueOnce(Response.json({ object: "response", status: "completed", output: [{
-    type: "message", content: [{ type: "output_text", text: JSON.stringify({ status: "answered", claims: [{
-      explanation: "The trigger deactivates the pickup.", serialized: null, evidence: [{ chunkId: "tool-1-1", startLine: 52, endLine: 54 }],
+    type: "message", content: [{ type: "output_text", text: JSON.stringify({ status: "answered", requiredFacts: ["Pickup behavior"], claims: [{
+      factIndex: 0, explanation: "The trigger deactivates the pickup.", serialized: null, evidence: [{ chunkId, startLine: 52, endLine: 54 }],
     }] }) }],
   }] }));
   const response = await POST(request({ repositoryId, commitSha, question }));
@@ -133,7 +133,7 @@ test("executes a scoped Responses read_file call and verifies the returned citat
   const followup = JSON.parse(String(mockFetch.mock.calls[2][1]?.body));
   expect(followup.store).toBe(false);
   expect(followup.input.at(-1)).toMatchObject({ type: "function_call_output", call_id: "call_read" });
-  expect(JSON.parse(followup.input.at(-1).output)).toMatchObject({ ok: true, sources: [{ chunkId: "tool-1-1", startLine: 52, endLine: 54 }] });
+  expect(JSON.parse(followup.input.at(-1).output)).toEqual({ ok: false, error: "source_already_supplied", uncovered: [] });
 });
 
 test("executes a Responses search_code call through the existing hybrid search", async () => {
@@ -142,7 +142,7 @@ test("executes a Responses search_code call through the existing hybrid search",
       name: "search_code", arguments: JSON.stringify({ query: "SetActive" }) }],
   })).mockResolvedValueOnce(embeddingResponse()).mockResolvedValueOnce(Response.json({
     object: "response", status: "completed", output: [{ type: "message", content: [{ type: "output_text",
-      text: JSON.stringify({ status: "insufficient_context", claims: [] }) }] }],
+      text: JSON.stringify({ status: "insufficient_context", requiredFacts: [], claims: [] }) }] }],
   }));
   expect((await POST(request({ repositoryId, commitSha, question }))).status).toBe(200);
   const followup = JSON.parse(String(mockFetch.mock.calls[3][1]?.body));

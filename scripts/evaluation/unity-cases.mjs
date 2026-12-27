@@ -146,3 +146,18 @@ export const cases = [
     evidence: [],
   },
 ];
+
+export const showcaseCases = [
+  ...cases.map(({ id, category, question, expected, evidence }) => ({ id, category, question, expected, evidence })),
+  { id: "pickup-vs-rotation", category: "cross-file",
+    question: "Which code spins pickups, and which code deactivates them and increments the score?",
+    expected: "Rotator updates rotation; PlayerController deactivates tagged pickups and increments the count.",
+    evidence: [
+      { path: "Assets/Scripts/Rotator.cs", startLine: 10, endLine: 10, anchors: ["transform.Rotate(new Vector3(15,30,45) * Time.deltaTime)"] },
+      { path: player, startLine: 52, endLine: 56, anchors: ['CompareTag("PickUp")', "SetActive(false)", "count++"] },
+    ] },
+  { id: "set-count-text-bare", category: "identifier-control", question: "SetCountText",
+    expected: "Locate the method and its win threshold.", evidence: cases.find((c) => c.id === "set-count-text").evidence },
+  { id: "pickup-actual-count", category: "unanswerable", question: "What final score did my player get in their most recent MiniGame session?",
+    expected: "Abstain: the counter and win threshold cannot establish a historical player score.", evidence: [] },
+];
