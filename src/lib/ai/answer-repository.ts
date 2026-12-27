@@ -86,6 +86,18 @@ type AnswerLimits = {
   allowToolTurn?: (request: ResponseCreateParamsNonStreaming) => boolean;
 };
 
+function plainClaimExplanation(value: string): string | null {
+  // Strip only single, paired inline delimiters. Validate the resulting text too,
+  // so wrapping or splitting a forbidden marker cannot hide it.
+  const text = value.trim().replace(/(?<!`)`([^`\r\n\u2028\u2029]+)`(?!`)/g, "$1").trim();
+  // Citation markers, source links and code blocks are server-owned.
+  if (!text || /[`\[\]]|\b(?:[a-z][a-z\d+.-]*:\/\/|www\.|(?:mailto|javascript|data):)|\b(?:lines?\s+\d+|:\s*\d+\b)/i.test(text)) return null;
+  if (/<\/?[a-z][\w:.-]*(?:[\s/][^<>]*?)?>|&(?:lt|gt|#0*(?:60|62)|#x0*3[ce]);/i.test(text)) return null;
+  // Angle brackets are allowed only as infix comparison/arrow tokens, not markup.
+  const withoutOperators = text.replace(/(?<=[\p{L}\p{N}_$)"'])[ \t]*(?:<=?|>=?|=>)[ \t]*(?=[\p{L}\p{N}_$("']|[-+]\d)/gu, "");
+  return /[<>]/.test(withoutOperators) ? null : text;
+}
+
 function deriveCitation(chunk: SearchChunk, sourceId: string, startLine: number, endLine: number) {
   const excerpt = sliceSource(chunk, startLine, endLine);
   if (!excerpt?.trim()) return null;
@@ -262,9 +274,8 @@ export async function answerRepository(scope: SearchScope, question: string, poo
   const prefab = unityPrefabTarget(question);
   for (const claim of parsed.claims) {
     const { evidence, serialized } = claim;
-    let explanation = claim.explanation.trim();
-    // Citation markers and code blocks are server-owned, not model prose.
-    if (serialized ? claim.explanation !== "" || evidence.length !== 1 : !explanation || /[`\[\]<>]|(?:https?:\/\/)|\b(?:lines?\s+\d+|:\d+\b)/i.test(explanation) ||
+    let explanation = serialized ? "" : plainClaimExplanation(claim.explanation) ?? "";
+    if (serialized ? claim.explanation !== "" || evidence.length !== 1 : !explanation ||
       !evidence.length || evidence.length > 5) return abstain("citation_failure", "invalid_claim_or_evidence");
     const refs = new Set<number>();
     let implementation = false;

@@ -372,6 +372,41 @@ test.each([
   expect(await answerRepository(scope, question)).toMatchObject({ status: "insufficient_context", citations: [] });
 });
 
+test.each([
+  ["The `handler` calls `SetActive(false)`.", "The handler calls SetActive(false)."],
+  ["The predicate is `(a, i) => i < val`.", "The predicate is (a, i) => i < val."],
+  ["It checks x<y, y>z, x<=y and y>=z.", "It checks x<y, y>z, x<=y and y>=z."],
+  ["It checks x < y, y > z, x <= y and y >= z.", "It checks x < y, y > z, x <= y and y >= z."],
+  ["The callback is x=>x+1.", "The callback is x=>x+1."],
+])("keeps normal technical prose and exact source citations (%#)", async (explanation, plain) => {
+  mockFetch.mockResolvedValueOnce(answer([{ ...claim, explanation }]));
+  expect(await answerRepository(scope, question)).toMatchObject({
+    status: "answered", answer: `${plain} [1]`, citations: [{ ...range, commitSha: scope.commitSha }],
+  });
+});
+
+test.each([
+  " ", "` `", "Uses `handler.", "Uses `multi\nline`.", "Uses ``handler``.", "```js\nhandler()\n```",
+  "x < y then <script>alert(1)</script>", "Run `<img src=x onerror=alert(1)>`.", "x<em>y", "x<svg/onload=alert(1)>y",
+  "x < y then <`img` src=x>", "Use <!-- comment -->.", "Use &lt;img&gt;.",
+  "See [docs](https://example.com).", "See `https://example.com`.", "See http`:`//example.com.",
+  "See www.example.com.", "See `javascript:alert(1)`.", "See `[2]`.",
+  "See `line` 12.", "See `file.js:12`.", "`handler` checks x<=y; see [1].",
+])("rejects prohibited formatting before evidence is accepted (%#)", async (explanation) => {
+  const trace = vi.fn();
+  mockFetch.mockResolvedValueOnce(answer([{ ...claim, explanation }]));
+  expect(await answerRepository(scope, question, undefined, trace)).toMatchObject({ status: "insufficient_context", citations: [] });
+  expect(trace).toHaveBeenLastCalledWith({ stage: "citation_failure", reason: "invalid_claim_or_evidence" });
+});
+
+test("still rejects valid inline syntax with a source from another commit", async () => {
+  vi.mocked(hybridSearch).mockResolvedValueOnce({ chunks: [{ ...hit, commitSha: "b".repeat(40) }], vectorStatus: "ok" });
+  mockFetch.mockResolvedValueOnce(answer([{ ...claim, explanation: "`handler` checks x<y." }]));
+  const trace = vi.fn();
+  expect(await answerRepository(scope, question, undefined, trace)).toMatchObject({ status: "insufficient_context", citations: [] });
+  expect(trace).toHaveBeenLastCalledWith({ stage: "citation_failure", reason: "invalid_source_or_range" });
+});
+
 test("uses the cited location regardless of indentation or repeated source", async () => {
   const changed = excerpt.replace(/^ +/gm, "\t");
   vi.mocked(hybridSearch).mockResolvedValueOnce({ chunks: [{ ...hit, end_line: 53, content: `${changed}\n${changed}` }], vectorStatus: "ok" });

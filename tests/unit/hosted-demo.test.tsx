@@ -5,6 +5,7 @@ import { POST as search } from "../../src/app/api/demo/search/route";
 import { GET as repositories, POST as importRepository } from "../../src/app/api/repositories/route";
 import { POST as session } from "../../src/app/api/session/route";
 import { DemoWorkspace } from "../../src/components/demo-workspace";
+import { Answer } from "../../src/components/workspace";
 import { answerRepository } from "../../src/lib/ai/answer-repository";
 import { getPool } from "../../src/lib/db/pool";
 import { importRepositoryWithFiles } from "../../src/lib/github/import-repository";
@@ -20,6 +21,12 @@ vi.mock("../../src/lib/github/import-repository", async (original) => ({
 }));
 
 const sha = recordedExample.commitSha;
+test("renders ordinary answer text as text, not HTML or Markdown", () => {
+  const html = renderToStaticMarkup(<Answer snapshot={{ id: "1", fullName: "fixture/repo", commitSha: sha, chunks: 1 }}
+    result={{ status: "answered", answer: "x < y, x => y, `code`, <em>text</em>", citations: [], vectorStatus: "ok" }} />);
+  expect(html).toContain("x &lt; y, x =&gt; y, `code`, &lt;em&gt;text&lt;/em&gt;");
+  expect(html).not.toMatch(/<(?:em|code)>/);
+});
 const fetch = vi.fn();
 const release = vi.fn();
 const query = vi.fn();
