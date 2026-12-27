@@ -7,7 +7,8 @@ import { POST as session } from "../../src/app/api/session/route";
 import { DemoWorkspace } from "../../src/components/demo-workspace";
 import { answerRepository } from "../../src/lib/ai/answer-repository";
 import { getPool } from "../../src/lib/db/pool";
-import { allowedRepositoryUrl, importRepositoryWithFiles } from "../../src/lib/github/import-repository";
+import { importRepositoryWithFiles } from "../../src/lib/github/import-repository";
+import { allowedRepositoryUrl } from "../../src/lib/supported-repository";
 import { recordedExample } from "../../src/lib/demo-content";
 import { adminCookie, configureSession } from "../session-fixture";
 

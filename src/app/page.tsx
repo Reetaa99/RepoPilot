@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { Workspace } from "../components/workspace";
 import { sessionCookie, validSession } from "../lib/auth/session";
-import { allowedRepositoryUrl } from "../lib/supported-repository";
+import { localShowcase } from "../lib/supported-repository";
 import { demoScope, deploymentMode } from "../lib/deployment";
 import { DemoWorkspace } from "../components/demo-workspace";
 
@@ -21,6 +21,6 @@ async function DeploymentWorkspace() {
     <form className="shell session-toolbar" action="/api/session" method="post">
       <button className="link-button" name="action" value="logout">Sign out</button>
     </form>
-    <Workspace repositoryUrl={allowedRepositoryUrl} />
+    <Workspace repositoryUrl={localShowcase.url} />
   </>;
 }

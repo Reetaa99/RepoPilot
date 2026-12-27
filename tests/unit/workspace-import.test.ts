@@ -5,21 +5,30 @@ import { storeCodeChunks } from "../../src/lib/db/code-chunks";
 import { getPool } from "../../src/lib/db/pool";
 import { saveRepository } from "../../src/lib/db/repositories";
 import { allowedRepositoryUrl, createRepositoryBlobReader, importRepositoryWithFiles } from "../../src/lib/github/import-repository";
+import { localShowcase } from "../../src/lib/supported-repository";
 
 vi.mock("server-only", () => ({}));
 vi.mock("../../src/lib/db/code-chunks", () => ({ storeCodeChunks: vi.fn() }));
 vi.mock("../../src/lib/db/pool", () => ({ getPool: vi.fn() }));
 vi.mock("../../src/lib/db/repositories", () => ({ saveRepository: vi.fn() }));
+vi.mock("../../src/lib/http/rate-limit", () => ({ limitRequest: () => null }));
+vi.mock("../../src/lib/supported-repository", async (original) => {
+  const config = await original<typeof import("../../src/lib/supported-repository")>();
+  const localShowcase = { ...config.localShowcase, files: 2, chunks: 2, bytes: 24 };
+  return { ...config, localShowcase, findLocalShowcase: (url: unknown) => url === localShowcase.url ? localShowcase : config.findLocalShowcase(url) };
+});
 vi.mock("../../src/lib/github/import-repository", async (original) => ({
   ...await original<typeof import("../../src/lib/github/import-repository")>(),
   createRepositoryBlobReader: vi.fn(), importRepositoryWithFiles: vi.fn(),
 }));
 
-const fullName = "Reetaa99/3D-Beginner-Game-Roll-a-Ball";
-const commitSha = "a".repeat(40);
-const snapshot = { id: "1", fullName, commitSha, chunks: 1 };
+const fullName = "axios/axios";
+const commitSha = localShowcase.commitSha;
+const snapshot = { id: "1", fullName, commitSha, chunks: localShowcase.chunks };
 const repo = { id: 123, fullName, commitSha, url: allowedRepositoryUrl, description: null, defaultBranch: "main", treeSha: "b".repeat(40) };
 const readBlob = vi.fn();
+const query = vi.fn();
+const source = "const a = 1;";
 const request = (url: string) => new Request("http://localhost/api/repositories", {
   method: "POST", headers: { "Content-Type": "application/json", cookie: adminCookie() }, body: JSON.stringify({ url }),
 });
@@ -27,15 +36,19 @@ const request = (url: string) => new Request("http://localhost/api/repositories"
 beforeEach(() => {
   configureSession();
   vi.resetAllMocks();
-  vi.mocked(getPool).mockReturnValue({ query: vi.fn().mockResolvedValue({ rows: [snapshot] }) } as unknown as ReturnType<typeof getPool>);
+  query.mockResolvedValueOnce({ rows: [] }).mockResolvedValue({ rows: [snapshot] });
+  vi.mocked(getPool).mockReturnValue({ query } as unknown as ReturnType<typeof getPool>);
   vi.mocked(importRepositoryWithFiles).mockResolvedValue({ ...repo, files: [
-    { path: "Assets/Player.cs", blobSha: "c".repeat(40), sizeBytes: 20 },
-    { path: "Assets/photo.png", blobSha: "d".repeat(40), sizeBytes: 20 },
+    { path: "lib/Axios.js", blobSha: "c".repeat(40), sizeBytes: 12 },
+    { path: "index.js", blobSha: "d".repeat(40), sizeBytes: 12 },
+    { path: "lib/photo.png", blobSha: "e".repeat(40), sizeBytes: 20 },
+    { path: "tests/axios.js", blobSha: "f".repeat(40), sizeBytes: 20 },
+    { path: "library/example.js", blobSha: "a".repeat(40), sizeBytes: 20 },
   ] });
   vi.mocked(createRepositoryBlobReader).mockReturnValue(readBlob);
-  readBlob.mockResolvedValue(Buffer.from("class Player {}\n"));
+  readBlob.mockResolvedValue(Buffer.from(source));
   vi.mocked(saveRepository).mockResolvedValue({ ...repo, id: snapshot.id, githubRepositoryId: "123" });
-  vi.mocked(storeCodeChunks).mockResolvedValue({ inserted: 1, duplicates: 0, failures: [] });
+  vi.mocked(storeCodeChunks).mockResolvedValue({ inserted: 2, duplicates: 0, failures: [] });
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -44,14 +57,53 @@ test("streams concrete progress, filters files, and reports the stored snapshot"
   const response = await POST(request(allowedRepositoryUrl));
   const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
   expect(response.headers.get("content-type")).toContain("application/x-ndjson");
-  expect(readBlob).toHaveBeenCalledTimes(1);
+  expect(query.mock.calls[0][1]).toEqual([allowedRepositoryUrl, commitSha, null]);
+  expect(readBlob).toHaveBeenCalledTimes(2);
   expect(readBlob).toHaveBeenCalledWith("c".repeat(40), 256 * 1024);
-  expect(storeCodeChunks).toHaveBeenCalledWith("1", [expect.objectContaining({ path: "Assets/Player.cs", startLine: 1, endLine: 1 })]);
-  expect(events).toEqual([
-    { type: "stage", stage: "discovering" }, { type: "stage", stage: "reading", completed: 0, total: 1 },
-    { type: "stage", stage: "reading", completed: 1, total: 1 }, { type: "stage", stage: "embedding", total: 1 },
-    { type: "complete", snapshot, inserted: 1, reused: 0, failed: 0 },
+  expect(readBlob).toHaveBeenCalledWith("d".repeat(40), 256 * 1024);
+  expect(storeCodeChunks).toHaveBeenCalledWith("1", [
+    expect.objectContaining({ path: "lib/Axios.js", startLine: 1, endLine: 1 }),
+    expect.objectContaining({ path: "index.js", startLine: 1, endLine: 1 }),
   ]);
+  expect(events).toEqual([
+    { type: "stage", stage: "discovering" }, { type: "stage", stage: "reading", completed: 0, total: 2 },
+    { type: "stage", stage: "reading", completed: 2, total: 2 }, { type: "stage", stage: "embedding", total: 2 },
+    { type: "complete", snapshot, inserted: 2, reused: 0, failed: 0 },
+  ]);
+});
+
+test("reuses the completed snapshot on repeat POST without discovering or re-embedding", async () => {
+  await (await POST(request(allowedRepositoryUrl))).text();
+  const text = await (await POST(request(allowedRepositoryUrl))).text();
+  expect(JSON.parse(text)).toEqual({ type: "complete", snapshot, inserted: 0, reused: 2, failed: 0 });
+  expect(importRepositoryWithFiles).toHaveBeenCalledTimes(1);
+  expect(readBlob).toHaveBeenCalledTimes(2);
+  expect(saveRepository).toHaveBeenCalledTimes(1);
+  expect(storeCodeChunks).toHaveBeenCalledTimes(1);
+});
+
+test.each([0, 1, 3])("does not replay an unexpected existing snapshot with %i chunks", async (chunks) => {
+  query.mockReset().mockResolvedValue({ rows: [{ ...snapshot, chunks }] });
+  expect(await (await POST(request(allowedRepositoryUrl))).text()).toContain(`${chunks} of 2 expected chunks`);
+  expect(importRepositoryWithFiles).not.toHaveBeenCalled();
+  expect(readBlob).not.toHaveBeenCalled();
+  expect(saveRepository).not.toHaveBeenCalled();
+  expect(storeCodeChunks).not.toHaveBeenCalled();
+});
+
+test("stops before blob reads when the file count differs", async () => {
+  vi.mocked(importRepositoryWithFiles).mockResolvedValueOnce({ ...repo, files: [] });
+  expect(await (await POST(request(allowedRepositoryUrl))).text()).toContain("No embeddings were requested");
+  expect(readBlob).not.toHaveBeenCalled();
+  expect(saveRepository).not.toHaveBeenCalled();
+  expect(storeCodeChunks).not.toHaveBeenCalled();
+});
+
+test("stops before saving or embedding when chunk bytes differ", async () => {
+  readBlob.mockResolvedValueOnce(Buffer.from("const longer = 1;"));
+  expect(await (await POST(request(allowedRepositoryUrl))).text()).toContain("No embeddings were requested");
+  expect(saveRepository).not.toHaveBeenCalled();
+  expect(storeCodeChunks).not.toHaveBeenCalled();
 });
 
 test("does not store a failed blob fetch or report false completion", async () => {

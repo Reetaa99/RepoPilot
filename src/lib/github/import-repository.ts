@@ -2,10 +2,9 @@ import "server-only";
 
 import { Octokit } from "@octokit/rest";
 import { z } from "zod";
-import { allowedRepositoryUrl, supportedRepository as target } from "../supported-repository";
+import { findLocalShowcase, localShowcase } from "../supported-repository";
 
-const fullName = `${target.owner}/${target.repo}`;
-export { allowedRepositoryUrl };
+export const allowedRepositoryUrl = localShowcase.url;
 export const githubRepositoryUrlSchema = z.literal(allowedRepositoryUrl);
 
 const gitSha = z.string().regex(/^[a-f0-9]{40}$/i);
@@ -16,11 +15,9 @@ const repositorySchema = z.object({
   private: z.boolean(),
   default_branch: z.string().min(1),
 });
-const branchSchema = z.object({
-  commit: z.object({
-    sha: gitSha,
-    commit: z.object({ tree: z.object({ sha: gitSha }) }),
-  }),
+const commitSchema = z.object({
+  sha: gitSha,
+  tree: z.object({ sha: gitSha }),
 });
 const treeSchema = z.object({
   sha: gitSha,
@@ -109,16 +106,19 @@ function requestOptions() {
 }
 
 function createGitHubClient(input: unknown) {
-  if (!githubRepositoryUrlSchema.safeParse(input).success) {
+  const showcase = findLocalShowcase(input);
+  if (!showcase) {
     throw new GitHubImportError("invalid_url", "Only the configured HTTPS GitHub repository URL is allowed.");
   }
 
   const token = process.env.GITHUB_TOKEN?.trim();
   const quiet = () => {};
-  return new Octokit({ auth: token || undefined, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } });
+  return { showcase, octokit: new Octokit({ auth: token || undefined, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } }) };
 }
 
-async function readRepositoryMetadata(octokit: Octokit) {
+async function readRepositoryMetadata({ octokit, showcase }: ReturnType<typeof createGitHubClient>) {
+  const target = { owner: showcase.owner, repo: showcase.repo };
+  const fullName = `${target.owner}/${target.repo}`;
   const repository = await readGitHub(repositorySchema, () =>
     octokit.rest.repos.get({ ...target, request: requestOptions() }),
   );
@@ -129,22 +129,25 @@ async function readRepositoryMetadata(octokit: Octokit) {
     throw new GitHubImportError("api_error", "GitHub returned an unexpected repository.");
   }
 
-  const { commit } = await readGitHub(branchSchema, () =>
-    octokit.rest.repos.getBranch({
+  const commit = await readGitHub(commitSchema, () =>
+    octokit.rest.git.getCommit({
       ...target,
-      branch: repository.default_branch,
+      commit_sha: showcase.commitSha,
       request: requestOptions(),
     }),
   );
+  if (commit.sha !== showcase.commitSha) {
+    throw new GitHubImportError("api_error", "GitHub returned an unexpected commit.");
+  }
 
   return {
     id: repository.id,
     fullName: repository.full_name,
-    url: allowedRepositoryUrl,
+    url: showcase.url,
     description: repository.description,
     defaultBranch: repository.default_branch,
     commitSha: commit.sha,
-    treeSha: commit.commit.tree.sha,
+    treeSha: commit.tree.sha,
   };
 }
 
@@ -153,11 +156,12 @@ export async function importRepository(input: unknown) {
 }
 
 export async function importRepositoryWithFiles(input: unknown) {
-  const octokit = createGitHubClient(input);
-  const repository = await readRepositoryMetadata(octokit);
+  const client = createGitHubClient(input);
+  const { octokit, showcase } = client;
+  const repository = await readRepositoryMetadata(client);
   const tree = await readGitHub(treeSchema, () =>
     octokit.rest.git.getTree({
-      ...target,
+      owner: showcase.owner, repo: showcase.repo,
       tree_sha: repository.treeSha,
       recursive: "1",
       request: requestOptions(),
@@ -181,12 +185,12 @@ export async function importRepositoryWithFiles(input: unknown) {
 
 /** Read only blobs identified by the validated Git tree, never URLs from source. */
 export function createRepositoryBlobReader(input: unknown) {
-  const octokit = createGitHubClient(input);
+  const { octokit, showcase } = createGitHubClient(input);
   const blobSchema = z.object({ sha: gitSha, encoding: z.literal("base64"), size: z.int().nonnegative(), content: z.string() });
   return async (sha: string, maxBytes: number) => {
     gitSha.parse(sha);
     const blob = await readGitHub(blobSchema, () => octokit.rest.git.getBlob({
-      ...target, file_sha: sha, request: requestOptions(),
+      owner: showcase.owner, repo: showcase.repo, file_sha: sha, request: requestOptions(),
     }));
     if (blob.sha !== sha) throw new GitHubImportError("api_error", "GitHub returned an unexpected blob.");
     if (blob.size > maxBytes) return null;

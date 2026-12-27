@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { importRepository, importRepositoryWithFiles } from "../../src/lib/github/import-repository";
+import { localShowcase } from "../../src/lib/supported-repository";
 
 // Next.js enforces this marker in the application build; these tests run in Node.
 vi.mock("server-only", () => ({}));
 
-const fullName = "Reetaa99/3D-Beginner-Game-Roll-a-Ball";
+const fullName = "axios/axios";
 const url = `https://github.com/${fullName}`;
 const apiUrl = `https://api.github.com/repos/${fullName}`;
-const commitSha = "a".repeat(40);
+const commitSha = localShowcase.commitSha;
 const treeSha = "b".repeat(40);
 const repository = {
   id: 123,
@@ -16,7 +17,7 @@ const repository = {
   private: false,
   default_branch: "release/current",
 };
-const branch = { commit: { sha: commitSha, commit: { tree: { sha: treeSha } } } };
+const commit = { sha: commitSha, tree: { sha: treeSha } };
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
@@ -49,8 +50,8 @@ test("bounds GitHub response reads and sanitizes deadline failures", async () =>
   await result;
 });
 
-test("reads public metadata and pins the latest commit on the default branch", async () => {
-  fetchMock.mockResolvedValueOnce(Response.json(repository)).mockResolvedValueOnce(Response.json(branch));
+test("reads public metadata and resolves the configured commit, not the default branch", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json(repository)).mockResolvedValueOnce(Response.json(commit));
 
   await expect(importRepository(url)).resolves.toEqual({
     id: 123,
@@ -63,7 +64,7 @@ test("reads public metadata and pins the latest commit on the default branch", a
   });
   expect(fetchMock.mock.calls.map(([request]) => String(request))).toEqual([
     apiUrl,
-    `${apiUrl}/branches/release%2Fcurrent`,
+    `${apiUrl}/git/commits/${commitSha}`,
   ]);
   expect(fetchMock).toHaveBeenNthCalledWith(1, apiUrl, expect.objectContaining({
     method: "GET",
@@ -74,6 +75,7 @@ test("reads public metadata and pins the latest commit on the default branch", a
 test.each([
   `http://github.com/${fullName}`,
   "https://github.com/other/repo",
+  "https://github.com/Reetaa99/3D-Beginner-Game-Roll-a-Ball",
   `https://github.com.evil.example/${fullName}`,
   `https://github.com@evil.example/${fullName}`,
   `${url}/`,
@@ -86,15 +88,22 @@ test.each([
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-test("rejects a private repository before reading its branch", async () => {
+test("rejects a private repository before reading the commit", async () => {
   fetchMock.mockResolvedValueOnce(Response.json({ ...repository, private: true }));
   await expect(importRepository(url)).rejects.toMatchObject({ code: "not_public" });
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
-test("rejects an incomplete branch response rather than inventing a commit SHA", async () => {
+test("rejects an incomplete commit response rather than inventing a commit SHA", async () => {
   fetchMock.mockResolvedValueOnce(Response.json(repository)).mockResolvedValueOnce(Response.json({}));
   await expect(importRepository(url)).rejects.toMatchObject({ code: "api_error" });
+});
+
+test("rejects a different commit before reading any tree", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json(repository))
+    .mockResolvedValueOnce(Response.json({ ...commit, sha: "a".repeat(40) }));
+  await expect(importRepositoryWithFiles(url)).rejects.toMatchObject({ code: "api_error" });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 test.each([401, 403, 404, 500])("sanitizes a non-rate-limit GitHub error (%i)", async (status) => {
@@ -142,7 +151,7 @@ const regularFile = { type: "blob", mode: "100644", path: "Assets/Game.cs", sha:
 
 function mockTreeResponse(response: Response) {
   fetchMock.mockResolvedValueOnce(Response.json(repository))
-    .mockResolvedValueOnce(Response.json(branch))
+    .mockResolvedValueOnce(Response.json(commit))
     .mockResolvedValueOnce(response);
 }
 
@@ -169,7 +178,7 @@ test("lists regular files from the pinned tree without requesting any blobs", as
   });
   expect(fetchMock.mock.calls.map(([request]) => String(request))).toEqual([
     apiUrl,
-    `${apiUrl}/branches/release%2Fcurrent`,
+    `${apiUrl}/git/commits/${commitSha}`,
     `${apiUrl}/git/trees/${treeSha}?recursive=1`,
   ]);
 });

@@ -1,6 +1,6 @@
 # RepoPilot
 
-RepoPilot is a Next.js workspace for importing the supported public Unity repository and asking questions with commit-pinned citations. It also provides a local MCP stdio server.
+RepoPilot is a Next.js workspace for importing a pinned Axios snapshot locally and asking questions with commit-pinned citations. It also provides a local MCP stdio server.
 
 ## Run the app and checks
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000` and sign in as described below. Listing snapshots needs a working `DATABASE_URL`, and chat needs `OPENAI_API_KEY`. To try an existing index, select a snapshot and ask **How are pickups collected?** Follow its citation to the pinned GitHub commit and lines. To index the current default-branch commit, choose **Use the supported Unity repository**, then **Import and index**. Set a server-side `GITHUB_TOKEN` in `.env.local` for full imports: per-blob requests can exhaust the anonymous quota. The page reports real progress and embedding failures rather than marking a failed import as complete.
+Open `http://localhost:3000` and sign in as described below. Listing snapshots needs `DATABASE_URL`; indexing and chat need `OPENAI_API_KEY`. If there is no saved Axios snapshot, choose **Use the pinned Axios repository**, then **Import and index** once. The local import uses only `lib/` and `index.js` at `c044b62edc4eca49a19928a12cd480d706054e9f` (79 files, 196 chunks), not the live default branch. Set a server-side `GITHUB_TOKEN` in `.env.local` before importing: per-blob requests can exhaust the anonymous quota. A complete snapshot is reused without GitHub or Embedding requests; an existing incomplete snapshot is not re-imported automatically. Once indexed, try **When do Axios request interceptors run synchronously, and where is the adapter selected?** The hosted demo and Stage H evaluation still use their original Unity snapshot.
 
 ```bash
 npm run lint
