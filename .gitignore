@@ -20,15 +20,67 @@
 # production
 /build
 
-# misc
-.DS_Store
-*.pem
-
 # debug
+*.log
+*.log.*
+/logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+
+# Local database backups (keep schema and migration SQL trackable)
+/backups/
+*.dump
+*.dump.gz
+*.backup
+*.backup.gz
+*.bak
+*.sql.gz
+*.sql.bz2
+*.sql.xz
+*.sql.zst
+/*backup*.sql
+/*dump*.sql
+
+# Private traces, evaluation exports and runner state
+/traces/
+/trace/
+/reports/
+/RepoPilot-reports/
+/eval-results/
+/eval-output/
+/evaluation-output/
+/evaluation-results/
+trace.json
+review.json
+*.trace.json
+*.trace.jsonl
+trace.jsonl
+trace-*.json
+trace-*.jsonl
+*.trace
+*.vectors.json
+*.results.json
+*.trust-proxy-hops.json
+*.json-gzip-internals.json
+*.started
+*.dry-pass
+
+# Local video exports
+*.mp4
+*.mov
+*.webm
+*.m4v
+*.srt
+
+# Keep intentional test fixtures trackable, but not local credentials.
+!/tests/**/fixtures/**
+!/tests/**/__fixtures__/**
+
+# misc
+.DS_Store
+*.pem
 
 # env files (commit only the placeholder template)
 .env*
