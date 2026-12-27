@@ -4,7 +4,7 @@ RepoPilot is a **commit-pinned code RAG workspace** built with Next.js, TypeScri
 
 **3 repositories · 624 chunks · 38 benchmark questions · 255 automated tests**
 
-[**▶ Watch Demo · 1:24**](https://youtu.be/3DXqEwIHwmE)
+[**▶ Watch Demo · 1:24**](https://youtu.be/3DXqEwIHwmE) · [Download MP4 · 10,487,057 bytes](https://github.com/Reetaa99/RepoPilot/releases/download/v1.0.0/repopilot-demo.mp4)
 
 [![Watch the RepoPilot demo: a verified historical answer with its cited source panel](docs/assets/repopilot-demo-cover.png)](https://youtu.be/3DXqEwIHwmE)
 
@@ -112,3 +112,14 @@ Set `MCP_DATABASE_URL` for the read-only role and launch `node scripts/mcp.mjs` 
 ## Known limitations and future improvements
 
 Local imports cover only `lib/` and `index.js` at two fixed commits. Questions do not share chat history. Valid citations establish where text came from, not whether every inference is correct. Next steps are broader snapshot coverage and separate regression checks for evidence retrieval and claim correctness.
+
+## Attribution
+
+The Roll-a-Ball example is based on the
+[Unity Learn Roll-a-Ball tutorial](https://learn.unity.com/project/roll-a-ball)
+by Unity Technologies. It was completed as a personal learning
+project and is shown here solely for non-commercial portfolio
+demonstration and technical evaluation.
+
+RepoPilot is an independent project and is not affiliated with
+or endorsed by Unity Technologies.
